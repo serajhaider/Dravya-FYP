@@ -1,0 +1,35 @@
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# React and Node.js
+node_modules/
+dist/
+build/
+coverage/
+
+# Application-generated data
+backend/storage/
+*.log
+*.sqlite3
+*.db
+*.dump
+*.backup
+
+# Operating system
+.DS_Store
+Thumbs.db

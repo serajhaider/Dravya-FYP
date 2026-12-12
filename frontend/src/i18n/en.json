@@ -1,0 +1,391 @@
+{
+  "brand": "Dravya",
+  "tagline": "Independent Foreign Employment Verification Support",
+  "nav": {
+    "home": "Home",
+    "howItWorks": "How It Works",
+    "features": "Features",
+    "references": "DOFE Reference Search",
+    "about": "About",
+    "contact": "Contact",
+    "login": "Login",
+    "signup": "Sign Up",
+    "googleLogin": "Google Login",
+    "getStarted": "Get Started",
+    "dashboard": "Dashboard",
+    "myCases": "My Cases",
+    "newVerification": "New Verification",
+    "myDocuments": "My Documents",
+    "dofeReferences": "DOFE References",
+    "payments": "Recruitment Payments",
+    "checklists": "My Checklists",
+    "askAi": "Ask Dravya AI",
+    "reports": "Reports",
+    "settings": "Settings",
+    "admin": "Admin Console",
+    "logout": "Sign Out"
+  },
+  "hero": {
+    "badge": "Independent Decision-Support Platform for Nepali Workers",
+    "headline": "Understand Your Offer. Know Your Contract.",
+    "subtext": "Review foreign employment documents, compare important conditions, and check official DOFE reference information before making a payment or travel decision.",
+    "primaryCta": "Start Verification",
+    "secondaryCta": "How Dravya Works",
+    "searchDofeCta": "Search DOFE Reference",
+    "assistantCta": "Talk to Assistant",
+    "trustIndicator": "Private document storage • Bilingual EN / नेपाली • Official DOFE reference comparison",
+    "previewLabel": "Illustrative Example Only — Not an Official DOFE Record",
+    "previewTitle": "Sample Salary Comparison",
+    "previewOffer": "Offer Letter Salary",
+    "previewContract": "Contract Salary",
+    "previewDiff": "Difference Detected",
+    "previewNote": "Inspect original documents and confirm agreed terms before paying fees."
+  },
+  "trust": {
+    "eyebrow": "Why Dravya Matters",
+    "title": "Built for clarity, transparency, and worker privacy",
+    "subtitle": "Every tool is designed around vulnerable workers and their families—clear language, visible evidence, and zero hidden agendas.",
+    "cards": [
+      {
+        "key": "clarity",
+        "title": "Contract Clarity",
+        "desc": "Break down dense foreign employment documents into plain-language terms you can verify."
+      },
+      {
+        "key": "discrepancy",
+        "title": "Offer Discrepancy Detection",
+        "desc": "Compare your offer letter and final contract side by side to spot salary, hour, or benefit changes."
+      },
+      {
+        "key": "workerFirst",
+        "title": "Worker-First Explanation",
+        "desc": "Neutral, human-centered guidance that explains what each term means without legal jargon."
+      },
+      {
+        "key": "dofe",
+        "title": "DOFE Reference Access",
+        "desc": "Search collected Department of Foreign Employment lot records with clear retrieval timestamps."
+      },
+      {
+        "key": "privacy",
+        "title": "Privacy-First Handling",
+        "desc": "Uploaded documents stay private inside your authenticated workspace—never shared publicly."
+      },
+      {
+        "key": "bilingual",
+        "title": "Bilingual Support",
+        "desc": "Switch smoothly between English and नेपाली across every screen and AI explanation."
+      }
+    ],
+    "items": [
+      "Helps workers review employment conditions step by step",
+      "Uses available official DOFE reference information with retrieval timestamps",
+      "Shows exact source evidence behind every comparison finding",
+      "Full English and Nepali (नेपाली) bilingual experience",
+      "Independent decision-support service — never an agency or legal authority"
+    ]
+  },
+  "howItWorks": {
+    "eyebrow": "Simple 6-Step Flow",
+    "title": "How Dravya Works",
+    "subtitle": "Follow a structured path from uploading your offer letter to asking follow-up questions before you commit.",
+    "steps": [
+      {
+        "title": "Upload your document",
+        "desc": "Upload your offer letter and employment contract (PDF or image) into your private workspace."
+      },
+      {
+        "title": "Extract key information",
+        "desc": "Dravya extracts salary, working hours, overtime, accommodation, food, and contract duration with page citations."
+      },
+      {
+        "title": "Compare offer vs contract",
+        "desc": "Deterministic side-by-side comparison checks every condition across your documents."
+      },
+      {
+        "title": "Review discrepancies",
+        "desc": "See clear match, difference, or missing-clause flags linked back to the exact source page."
+      },
+      {
+        "title": "Check official reference data",
+        "desc": "Search DOFE lot records by lot number, country, employer, or role and link your match."
+      },
+      {
+        "title": "Ask follow-up questions",
+        "desc": "Use Ask Dravya AI in English or Nepali to clarify terms based on your uploaded documents."
+      }
+    ]
+  },
+  "features": {
+    "eyebrow": "Platform Capabilities",
+    "title": "Everything you need before signing or paying",
+    "subtitle": "Structured tools designed to make foreign employment paperwork clear on mobile and desktop.",
+    "list": [
+      {
+        "key": "upload",
+        "title": "Document Upload & Review",
+        "desc": "Upload PDF or image offer letters and contracts and review every extracted field before comparison."
+      },
+      {
+        "key": "compare",
+        "title": "Offer vs Contract Comparison",
+        "desc": "Deterministic side-by-side comparison across Offer Letter, Employment Contract, and DOFE records."
+      },
+      {
+        "key": "mismatch",
+        "title": "Salary & Benefit Mismatch Detection",
+        "desc": "Spot differences in base salary, currency, accommodation, food allowance, hours, and service charges."
+      },
+      {
+        "key": "ai",
+        "title": "Explainable AI Insights",
+        "desc": "Grounded explanations with direct citations to your uploaded document pages and Dravya guides."
+      },
+      {
+        "key": "dofe",
+        "title": "DOFE Reference Search",
+        "desc": "Search collected Department of Foreign Employment lots and select your exact job role."
+      },
+      {
+        "key": "bilingual",
+        "title": "Bilingual Interface",
+        "desc": "Switch between English and नेपाली across every workflow without altering original records."
+      },
+      {
+        "key": "aiInput",
+        "title": "AI Question Input",
+        "desc": "Ask targeted questions about your contract clauses, salary terms, or platform steps anytime."
+      },
+      {
+        "key": "privacy",
+        "title": "Worker Privacy",
+        "desc": "Role-based access, private file storage outside the web root, and explicit AI consent controls."
+      },
+      {
+        "key": "profile",
+        "title": "Profile Dashboard",
+        "desc": "Manage your verification cases, preferred language, worker profile, and downloadable case reports."
+      }
+    ]
+  },
+  "example": {
+    "badge": "Illustrative Example Only — Not an Official DOFE Record",
+    "title": "See how discrepancies are explained clearly",
+    "subtitle": "When an offer letter and final contract disagree, Dravya highlights each field clearly so you can ask questions before paying or traveling.",
+    "offerLabel": "Offer Letter",
+    "offerVal": "1,200 AED / month",
+    "contractLabel": "Employment Contract",
+    "contractVal": "1,000 AED / month",
+    "diffLabel": "Difference",
+    "diffVal": "200 AED / month",
+    "riskLabel": "Illustrative Risk Level",
+    "riskValue": "High Attention — Verify Written Terms",
+    "columns": {
+      "condition": "Employment Condition",
+      "offer": "Offer Letter",
+      "contract": "Employment Contract",
+      "status": "Comparison Result"
+    },
+    "rows": [
+      { "field": "Offer Letter / Contract Salary", "offer": "1,200 AED / month", "contract": "1,000 AED / month", "status": "Difference (-200 AED)", "tone": "warn" },
+      { "field": "Accommodation", "offer": "Company Provided", "contract": "Company Provided", "status": "Match", "tone": "ok" },
+      { "field": "Food Allowance", "offer": "300 AED / month", "contract": "Not mentioned", "status": "Missing in Contract", "tone": "warn" },
+      { "field": "Contract Period", "offer": "2 Years", "contract": "2 Years", "status": "Match", "tone": "ok" },
+      { "field": "Working Hours", "offer": "8 hrs/day, 6 days", "contract": "10 hrs/day (no OT note)", "status": "Needs Review", "tone": "warn" },
+      { "field": "Service Charge", "offer": "NPR 10,000 (Free Visa/Ticket)", "contract": "NPR 85,000 verbal claim", "status": "Overcharge Warning", "tone": "danger" }
+    ],
+    "note": "Dravya highlights the exact difference and prompts you to inspect the original documents and confirm with responsible parties before making a decision."
+  },
+  "audiences": {
+    "eyebrow": "Who This Platform Is For",
+    "title": "Designed for everyone supporting safe migration",
+    "items": [
+      { "key": "workers", "title": "Migrant Workers", "desc": "Check your offer letter and contract before signing, paying, or departing Nepal." },
+      { "key": "families", "title": "Families", "desc": "Help loved ones review documents together in clear English or Nepali." },
+      { "key": "ngos", "title": "Support Organizations", "desc": "Use structured checklists and explainable findings during worker counseling." },
+      { "key": "researchers", "title": "Researchers", "desc": "Explore structured discrepancy patterns and transparent DOFE reference matching." },
+      { "key": "stakeholders", "title": "Ethical Recruitment Stakeholders", "desc": "Promote clear documentation and transparent terms across recruitment channels." }
+    ]
+  },
+  "aiSection": {
+    "eyebrow": "Ask Dravya AI",
+    "title": "Ask questions after uploading your documents",
+    "subtitle": "Our explainable AI assistant stays grounded strictly in your uploaded case documents, comparison findings, and Dravya guides—never inventing salaries or legal promises.",
+    "capabilities": [
+      "Explaining unfamiliar contract terms in plain English or नेपाली",
+      "Summarizing key conditions from your uploaded offer letter and contract",
+      "Answering questions about specific differences found in your uploaded documents",
+      "Answering questions about how to use the Dravya verification platform"
+    ],
+    "sampleQuestion": "Why does my contract say 1,000 AED when my offer letter says 1,200 AED?",
+    "sampleAnswer": "Based on your uploaded Offer Letter (Page 1) and Employment Contract (Page 2), there is a 200 AED monthly base salary difference. Confirm whether allowances are separate and request a written correction before signing.",
+    "cta": "Open Ask Dravya AI"
+  },
+  "dofePreview": {
+    "eyebrow": "DOFE Reference Lookup",
+    "title": "Check available official DOFE reference records",
+    "subtitle": "Search collected Department of Foreign Employment demand lots by lot number, country, employer, or job title.",
+    "lotPlaceholder": "Lot number (e.g. 321456)",
+    "countryPlaceholder": "Country (e.g. UAE, Qatar, Malaysia)",
+    "keywordPlaceholder": "Employer or job position",
+    "searchBtn": "Search DOFE Records",
+    "sampleNote": "Every DOFE record displays its collection timestamp and exact job role details so you do not confuse similar positions."
+  },
+  "trustStatement": {
+    "eyebrow": "Our Commitment",
+    "title": "Built on privacy, transparency, and worker-centered design",
+    "pillars": [
+      { "title": "Privacy First", "desc": "Your documents are never public and are tied strictly to your authenticated account." },
+      { "title": "Full Transparency", "desc": "Every discrepancy links back to the exact page or DOFE snapshot where it was found." },
+      { "title": "Explainable Results", "desc": "No black-box scores—we show why a field matched, differed, or needs review." },
+      { "title": "Worker-Centered Design", "desc": "Accessible typography, bilingual labels, and clear non-alarmist guidance." }
+    ]
+  },
+  "faq": {
+    "eyebrow": "Common Questions",
+    "title": "Frequently Asked Questions",
+    "items": [
+      { "q": "Is Dravya an official government website?", "a": "No. Dravya is an independent university final-year decision-support platform. It is not affiliated with DOFE, a recruitment agency, or a government office." },
+      { "q": "Can Dravya replace legal advice?", "a": "No. Dravya provides structured comparison and plain-language explanations to help you prepare informed questions, not legal representation or binding legal advice." },
+      { "q": "What documents can I upload?", "a": "You can upload PDF files, PNG, or JPG/JPEG photos of your Offer Letter, Employment Contract, or related foreign employment paperwork." },
+      { "q": "Is my data private?", "a": "Yes. Uploaded files are stored outside the public web root and are accessible only to your authenticated account." },
+      { "q": "What is the difference between an offer letter and a contract?", "a": "An offer letter summarizes proposed job terms early in recruitment, while the employment contract is the formal agreement governing salary, hours, and conditions." },
+      { "q": "Can I use the website in Nepali?", "a": "Yes. Use the EN / नेपाली switcher in the header or your profile settings at any time." },
+      { "q": "How does Ask Dravya AI work?", "a": "Ask Dravya AI answers questions using only your authorized case documents, comparison findings, DOFE reference snapshot, or Dravya help guides." }
+    ]
+  },
+  "cta": {
+    "title": "Review your employment information with greater clarity.",
+    "subtitle": "Create a free verification case, upload your documents privately, and inspect every term before making a decision.",
+    "button": "Create a Verification Case"
+  },
+  "footer": {
+    "disclaimer": "Dravya is an independent decision-support service. Not an official DOFE service, recruitment agency, or legal advice.",
+    "quickLinks": "Quick Links",
+    "legal": "Trust & Support",
+    "contactTitle": "Contact & Support",
+    "contactEmail": "support@dravya.local",
+    "about": "About",
+    "contact": "Contact",
+    "privacy": "Privacy Policy",
+    "terms": "Terms of Use",
+    "help": "Help Centre",
+    "copyright": "Dravya — Independent Foreign Employment Decision-Support Project."
+  },
+  "auth": {
+    "loginTitle": "Sign in to Dravya",
+    "loginSubtitle": "Access your private verification cases, documents, and AI assistant.",
+    "signupTitle": "Create your Dravya account",
+    "signupSubtitle": "Verify your email with a 6-digit OTP to start reviewing documents safely.",
+    "otpTitle": "Verify your email address",
+    "otpSubtitle": "Enter the 6-digit verification code sent to",
+    "otpLabel": "6-Digit OTP Code",
+    "otpVerifyBtn": "Verify & Activate Account",
+    "otpResendBtn": "Resend OTP",
+    "otpResendWait": "Resend available in",
+    "otpDevHint": "Development preview OTP:",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "fullNameLabel": "Full name",
+    "languageLabel": "Preferred language",
+    "forgotPasswordLink": "Forgot password?",
+    "orDivider": "OR",
+    "googleBtn": "Continue with Google",
+    "googleDevTitle": "Google Sign-In (Development Mode)",
+    "googleDevDesc": "Enter your Google email and name to test instant Google profile creation.",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?",
+    "unverifiedWarning": "Your email is not verified yet. Please verify your 6-digit OTP to unlock full workspace access.",
+    "verifyNow": "Verify Email Now",
+    "validation": {
+      "invalidEmail": "Please enter a valid email address (e.g. name@gmail.com).",
+      "passwordShort": "Password must be at least 8 characters.",
+      "nameShort": "Please enter your full name (at least 2 characters).",
+      "otpLength": "Please enter the full 6-digit OTP code."
+    }
+  },
+  "profile": {
+    "title": "Profile & Account Settings",
+    "fullName": "Full Name",
+    "email": "Email Address",
+    "phone": "Phone Number",
+    "gender": "Gender (Optional)",
+    "district": "District / Address (Optional)",
+    "preferredLanguage": "Preferred Language",
+    "avatarUrl": "Profile Photo URL (Optional)",
+    "workerType": "Account Role",
+    "workerTypes": {
+      "worker": "Migrant Worker",
+      "family": "Family Member",
+      "other": "Support Organization / Researcher / Other"
+    },
+    "providerBadge": "Sign-in Method",
+    "saveBtn": "Save Profile"
+  },
+  "dashboard": {
+    "welcome": "Welcome back",
+    "newCase": "New Case",
+    "totalCases": "Total Cases",
+    "activeCases": "Active Cases",
+    "reviewCases": "Requiring Review",
+    "completedCases": "Completed Cases",
+    "uploadedDocs": "Uploaded Documents",
+    "recentCases": "Recent Cases",
+    "recommendedActions": "Recommended Actions",
+    "openCase": "Open Case",
+    "noCases": "You have not created a verification case yet.",
+    "actions": {
+      "upload_missing_documents": "Complete missing offer letter or contract upload",
+      "review_extracted_fields": "Review and confirm extracted document values",
+      "review_comparison_findings": "Check comparison findings and evidence",
+      "check_dofe_reference": "Link and review an official DOFE reference",
+      "complete_checklist": "Complete your verification checklist"
+    }
+  },
+  "outcomes": {
+    "match": "Match",
+    "difference": "Difference",
+    "missing_from_offer": "Missing from Offer",
+    "missing_from_contract": "Missing from Contract",
+    "missing_from_both": "Missing from Both",
+    "needs_review": "Needs Review",
+    "insufficient_information": "Insufficient Information"
+  },
+  "fields": {
+    "job_position": "Job Position",
+    "salary": "Salary",
+    "currency": "Currency",
+    "salary_frequency": "Payment Frequency",
+    "working_hours": "Working Hours",
+    "overtime": "Overtime Terms",
+    "contract_duration": "Contract Period",
+    "employer": "Employer / Company",
+    "destination_country": "Destination Country",
+    "recruitment_agency": "Recruitment Agency",
+    "accommodation": "Accommodation",
+    "food": "Food",
+    "recruitment_charges": "Recruitment Charges",
+    "other_conditions": "Other Conditions"
+  },
+  "checklistItems": {
+    "job_position_checked": "Job position checked across documents",
+    "salary_checked": "Monthly salary and currency checked",
+    "working_hours_reviewed": "Daily/weekly working hours reviewed",
+    "overtime_terms_reviewed": "Overtime terms reviewed",
+    "accommodation_reviewed": "Accommodation provision reviewed",
+    "food_information_reviewed": "Food or meal allowance reviewed",
+    "contract_duration_checked": "Contract duration checked",
+    "recruitment_payments_recorded": "Recruitment payments and receipts recorded",
+    "dofe_reference_reviewed": "Official DOFE reference checked (if available)",
+    "outstanding_discrepancies_reviewed": "Outstanding discrepancies reviewed and clarified"
+  },
+  "paymentCategories": {
+    "recruitment_service_charge": "Recruitment Service Charge",
+    "medical_examination": "Medical Examination",
+    "insurance": "Insurance",
+    "document_preparation": "Document Preparation",
+    "visa_related": "Visa-Related Payment",
+    "travel_expense": "Travel Expense",
+    "other": "Other"
+  }
+}

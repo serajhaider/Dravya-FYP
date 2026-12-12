@@ -1,0 +1,177 @@
+from datetime import datetime
+from typing import Any, Optional
+from pydantic import BaseModel, EmailStr, Field
+
+
+class UserOut(BaseModel):
+    id: int
+    full_name: str
+    email: EmailStr
+    role: str
+    worker_type: str = "worker"
+    auth_provider: str = "email"
+    phone_number: Optional[str] = None
+    gender: Optional[str] = None
+    district: Optional[str] = None
+    avatar_url: Optional[str] = None
+    preferred_language: str
+    is_active: bool
+    email_verified_at: Optional[datetime] = None
+    ai_consent_accepted_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=150)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    preferred_language: str = "en"
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=1)
+
+
+class UserUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    preferred_language: Optional[str] = None
+    worker_type: Optional[str] = None
+    phone_number: Optional[str] = Field(None, max_length=30)
+    gender: Optional[str] = Field(None, max_length=30)
+    district: Optional[str] = Field(None, max_length=100)
+    avatar_url: Optional[str] = Field(None, max_length=500)
+    accept_ai_consent: Optional[bool] = None
+
+
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    otp_code: str = Field(..., min_length=6, max_length=6)
+
+
+class ResendOtpRequest(BaseModel):
+    email: EmailStr
+
+
+class GoogleLoginRequest(BaseModel):
+    id_token: Optional[str] = None
+    email: Optional[EmailStr] = None
+    full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class CaseCreateRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=200)
+    destination_country: Optional[str] = Field(None, max_length=120)
+    job_position: Optional[str] = Field(None, max_length=150)
+    employer_name: Optional[str] = Field(None, max_length=200)
+    recruitment_agency: Optional[str] = Field(None, max_length=200)
+    dofe_lot_no: Optional[str] = Field(None, max_length=80)
+    notes: Optional[str] = None
+
+
+class CaseUpdateRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=2, max_length=200)
+    destination_country: Optional[str] = Field(None, max_length=120)
+    job_position: Optional[str] = Field(None, max_length=150)
+    employer_name: Optional[str] = Field(None, max_length=200)
+    recruitment_agency: Optional[str] = Field(None, max_length=200)
+    dofe_lot_no: Optional[str] = Field(None, max_length=80)
+    status: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class LinkDofeReferenceRequest(BaseModel):
+    lot_no: str = Field(..., min_length=1, max_length=80)
+    job_key: str = Field(..., min_length=1, max_length=200)
+
+
+class ConditionReviewRequest(BaseModel):
+    user_reviewed_value: Optional[str] = None
+    review_status: str = "confirmed"  # confirmed | edited
+
+
+class FindingReviewRequest(BaseModel):
+    review_status: str = "reviewed"  # pending | reviewed | dismissed
+    user_notes: Optional[str] = None
+
+
+class PaymentCreateRequest(BaseModel):
+    amount: float = Field(..., gt=0)
+    currency: str = Field("NPR", min_length=2, max_length=12)
+    payment_date: str = Field(..., min_length=4, max_length=30)
+    category: str = Field("other", max_length=60)
+    description: Optional[str] = None
+    recipient: Optional[str] = Field(None, max_length=200)
+
+
+class PaymentUpdateRequest(BaseModel):
+    amount: Optional[float] = Field(None, gt=0)
+    currency: Optional[str] = Field(None, min_length=2, max_length=12)
+    payment_date: Optional[str] = Field(None, min_length=4, max_length=30)
+    category: Optional[str] = Field(None, max_length=60)
+    description: Optional[str] = None
+    recipient: Optional[str] = Field(None, max_length=200)
+
+
+class ChecklistToggleRequest(BaseModel):
+    is_checked: bool
+
+
+class ContactFeedbackRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    email: EmailStr
+    category: str = Field("general", max_length=60)
+    subject: str = Field(..., min_length=2, max_length=200)
+    message: str = Field(..., min_length=5, max_length=4000)
+
+
+class AdminFeedbackUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    admin_response: Optional[str] = None
+
+
+class ReferenceSourceCreateRequest(BaseModel):
+    source_name: str = Field(..., min_length=2, max_length=200)
+    official_url: str = Field(..., min_length=5, max_length=500)
+    source_type: str = "dofe_portal"
+    availability_status: str = "active"
+    is_active: bool = True
+    admin_notes: Optional[str] = None
+    metadata_json: Optional[dict[str, Any]] = None
+
+
+class ReferenceSourceUpdateRequest(BaseModel):
+    source_name: Optional[str] = None
+    official_url: Optional[str] = None
+    availability_status: Optional[str] = None
+    is_active: Optional[bool] = None
+    admin_notes: Optional[str] = None
+
+
+class AiConversationCreateRequest(BaseModel):
+    title: str = "New conversation"
+    mode: str = "case"  # case | help
+    case_id: Optional[int] = None
+    language: str = "en"
+
+
+class AiMessageCreateRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=4000)
+    language: Optional[str] = None

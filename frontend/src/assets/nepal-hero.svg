@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1C2C" />
+      <stop offset="50%" stop-color="#10263A" />
+      <stop offset="100%" stop-color="#084C52" />
+    </linearGradient>
+    <radialGradient id="dawnGlow" cx="72%" cy="34%" r="48%">
+      <stop offset="0%" stop-color="#F6D399" stop-opacity="0.34" />
+      <stop offset="45%" stop-color="#087F83" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#10263A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mist" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#EAF7F4" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#10263A" stop-opacity="0.85" />
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)" />
+  <rect width="1600" height="900" fill="url(#dawnGlow)" />
+
+  <!-- Distant Himalayan Range -->
+  <path d="M0 540 L140 420 L250 470 L410 330 L560 440 L720 300 L880 430 L1050 280 L1210 410 L1380 320 L1520 410 L1600 370 L1600 900 L0 900 Z" fill="#17354D" opacity="0.72" />
+  <!-- Snow Ridges -->
+  <path d="M410 330 L455 375 L415 385 L370 370 Z" fill="#EAF7F4" opacity="0.24" />
+  <path d="M720 300 L770 355 L725 362 L675 348 Z" fill="#EAF7F4" opacity="0.28" />
+  <path d="M1050 280 L1105 340 L1055 352 L1000 332 Z" fill="#EAF7F4" opacity="0.32" />
+  <path d="M1380 320 L1430 372 L1380 380 L1335 362 Z" fill="#EAF7F4" opacity="0.24" />
+
+  <!-- Mid-ground Kathmandu Valley Hills -->
+  <path d="M0 620 Q260 520 520 590 T1060 560 T1600 600 L1600 900 L0 900 Z" fill="#0F2A3E" opacity="0.85" />
+
+  <!-- Subtle Swayambhunath Stupa Silhouette on Hilltop (Right-Center) -->
+  <g transform="translate(1160, 445)" fill="#0B1B2A" opacity="0.75">
+    <path d="M-95 145 Q0 95 95 145 Z" />
+    <ellipse cx="0" cy="112" rx="52" ry="38" />
+    <rect x="-14" y="62" width="28" height="22" rx="2" />
+    <polygon points="-10,62 0,20 10,62" />
+    <circle cx="0" cy="16" r="4" fill="#F6D399" opacity="0.75" />
+  </g>
+
+  <!-- Foreground Valley Mist & Ridge -->
+  <path d="M0 700 Q380 640 780 710 T1600 680 L1600 900 L0 900 Z" fill="#0A1B29" />
+  <rect y="520" width="1600" height="380" fill="url(#mist)" />
+</svg>

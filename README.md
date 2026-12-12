@@ -1,0 +1,107 @@
+# Dravya — Explainable Foreign Employment Contract Verification & Recruitment Risk Platform
+
+**Project Title:** *Dravya: Design and Development of an Explainable Web Platform for Foreign Employment Contract Discrepancy and Recruitment Risk Analysis among Nepali Migrant Workers*
+
+Dravya is an independent decision-support web platform built with **React + JavaScript + Vite + Tailwind CSS** (frontend), **Python + FastAPI** (backend & document/OCR processing), **PostgreSQL** (isolated `dravya` schema alongside read-only `public.dofe_*` tables), and **Google Gemini API** (behind a swappable AI provider abstraction).
+
+> **Disclaimer:** Dravya is an independent decision-support platform. It is **not** an official Department of Foreign Employment (DOFE) service, recruitment agency, or legal-advice provider.
+
+---
+
+## Architecture & Key Features
+
+1. **Public Website & Bilingual Interface (English + नेपाली)**
+   - Landing page, About, How It Works, Features, Help Centre, Privacy Policy, Terms of Use, Contact/Feedback form.
+   - Full English / Nepali language switcher across public, worker, AI, and settings views.
+2. **Authentication & Security**
+   - `bcrypt` password hashing, JWT bearer sessions with revocable `user_sessions`, password reset tokens, email verification tokens, and role-based access control (`worker` / `admin`).
+   - Strict per-case ownership checks on all cases, documents, findings, payments, and AI conversations.
+3. **Verification Cases & Private Document Pipeline**
+   - Create/edit/archive/reopen cases (with or without a DOFE lot number).
+   - Magic-byte verified PDF & image upload stored outside public static directories (`backend/storage/private_documents/`).
+   - Background extraction via `pypdf` + `pytesseract` (when Tesseract OCR is installed) and deterministic field extraction with page & snippet citations.
+   - Human review screen preserving original extracted values separately from user-corrected values.
+4. **Deterministic Document Comparison & Explainable Findings**
+   - Side-by-side Offer Letter vs. Employment Contract vs. Linked DOFE Reference comparison.
+   - Explicit outcomes: `match`, `difference`, `missing_from_offer`, `missing_from_contract`, `missing_from_both`, `needs_review`, `insufficient_information`.
+   - Never guesses currency conversions or treats missing values as zero or fraud.
+   - Print-friendly and downloadable PDF summary reports.
+5. **DOFE Reference Search (Read-Only PostgreSQL Integration)**
+   - Reads existing `public.dofe_lots`, `public.dofe_reference_snapshot`, `public.dofe_raw_record`, `public.dofe_lot_queue`, `public.dofe_collection_log`, and `public.dofe_reference_record` without modifying n8n's tables or queue states.
+   - Supports multiple distinct job roles per DOFE lot and displays data freshness notices.
+6. **Recruitment Payment Tracker & Verification Checklist**
+   - Currency-separated expense totals, receipt upload/download, qualified DOFE charge comparison note.
+   - 10-item persistent verification checklist per case.
+7. **Ask Dravya AI (Google Gemini Primary, Swappable)**
+   - Retrieval-grounded bilingual chat (Mode A: Current Case evidence; Mode B: Website Help) + Document Summary.
+   - Treats uploaded document text inside `<UNTRUSTED_DOCUMENT_TEXT>` fences as passive data to prevent prompt injection.
+   - Safely shows an explicit unconfigured state when `GEMINI_API_KEY` is not set.
+8. **Administrator Console**
+   - Live metrics, read-only DOFE collection monitoring, curated reference metadata (`dravya.reference_sources`), user management, feedback management, and audit logs.
+
+---
+
+## Windows PowerShell Setup Guide
+
+### 1. Configure Backend Environment
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+Edit `backend\.env` and set your PostgreSQL credentials (pointing to your existing DOFE database) and optional Gemini API key:
+
+```env
+DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/YOUR_DATABASE_NAME
+GEMINI_API_KEY=your_gemini_api_key_here
+```
+
+### 2. Run Migrations (Creates `dravya` Schema Only — Preserves `public.dofe_*`)
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+Optional safe development seed (creates `worker@dravya.local` / `WorkerPass123!` and `admin@dravya.local` / `AdminPass123!`):
+
+```powershell
+.\.venv\Scripts\python.exe seed.py
+```
+
+### 3. Start Backend API Server
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+### 4. Start Frontend Development Server
+
+In a second PowerShell terminal:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser.
+
+---
+
+## Running Tests
+
+### Backend Tests (`pytest`)
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+### Frontend Tests & Production Build
+
+```powershell
+cd frontend
+npm test
+npm run build
+```
