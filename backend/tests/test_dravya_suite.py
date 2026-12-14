@@ -425,3 +425,12 @@ def test_otp_google_and_profile_fields(test_ctx):
     assert prof_data["district"] == "Kaski"
     assert prof_data["worker_type"] == "family"
     assert prof_data["preferred_language"] == "ne"
+
+    # Public help endpoint requires login for personal document questions
+    pub_personal = client.post(
+        "/api/v1/ai/public-help",
+        json={"content": "Can you explain my offer letter?", "language": "en"},
+    )
+    assert pub_personal.status_code == 200
+    assert pub_personal.json()["requires_login"] is True
+    assert "sign in and upload your documents" in pub_personal.json()["content"].lower()

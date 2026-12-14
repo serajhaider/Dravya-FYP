@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Bot, Copy, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { apiRequest, getStoredToken } from '../api/client';
+import { MarkdownMessage } from '../components/common/MarkdownMessage';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 
@@ -353,7 +354,11 @@ export function AskDravyaPage() {
                       : 'bg-[#F7F9FB] border border-[#E1E8ED] text-[#182532]'
                   }`}
                 >
-                  <div className="whitespace-pre-wrap">{m.content}</div>
+                  {m.role === 'assistant' ? (
+                    <MarkdownMessage content={m.content} />
+                  ) : (
+                    <div className="whitespace-pre-wrap">{m.content}</div>
+                  )}
                   {m.role === 'assistant' && (
                     <div className="mt-2 pt-2 border-t border-[#E1E8ED]/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
                       <div className="flex flex-wrap gap-1.5">

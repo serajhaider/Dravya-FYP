@@ -108,8 +108,12 @@ export function CaseComparisonPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E1E8ED] text-sm">
-                {data.items.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#F7F9FB]/60">
+                {data.items.map((row, idx) => (
+                  <tr
+                    key={row.id}
+                    style={{ animationDelay: `${idx * 45}ms` }}
+                    className="animate-hero-rise hover:bg-[#F7F9FB]/60"
+                  >
                     <td className="py-3.5 px-4 font-semibold text-[#10263A]">
                       {t.fields[row.compared_field] || row.compared_field}
                       {row.calculation_details?.difference !== undefined && row.outcome === 'difference' && (

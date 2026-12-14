@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,16 @@ router = APIRouter(prefix="/ai", tags=["Ask Dravya AI"])
 @router.get("/status")
 def ai_status():
     return AiConversationService.get_status()
+
+
+@router.post("/public-help")
+def public_help(payload: AiMessageCreateRequest, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    return AiConversationService.ask_public_help(
+        prompt=payload.content,
+        language=payload.language,
+        client_ip=client_ip,
+    )
 
 
 @router.get("/conversations")

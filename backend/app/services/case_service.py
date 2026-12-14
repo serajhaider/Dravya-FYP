@@ -271,6 +271,7 @@ class VerificationCaseService:
                 "id": c.id,
                 "title": c.title,
                 "destination_country": c.destination_country,
+                "employer_name": c.employer_name,
                 "job_position": c.job_position,
                 "status": c.status,
                 "updated_at": c.updated_at.isoformat() if c.updated_at else None,

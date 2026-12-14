@@ -219,22 +219,75 @@
   },
   "dashboard": {
     "welcome": "Welcome back",
+    "welcomeSub": "Check your employment documents, review your verification progress and understand your job offer before making a decision.",
     "subtitle": "See the status of your employment verification and your next step.",
-    "newCase": "New Verification",
-    "totalCases": "Total Cases",
-    "activeCases": "Active Cases",
-    "reviewCases": "Requiring Review",
-    "completedCases": "Completed Cases",
+    "newCase": "Start New Verification",
+    "myCasesBtn": "My Verification Cases",
+    "searchDofeBtn": "Search DOFE Jobs",
+    "quickActionsTitle": "Quick Actions",
+    "quickActions": [
+      {
+        "key": "verify",
+        "title": "Verify My Documents",
+        "desc": "Upload an offer letter and employment contract.",
+        "cta": "Start New Verification",
+        "to": "/cases/create"
+      },
+      {
+        "key": "dofe",
+        "title": "Check DOFE Information",
+        "desc": "Search official job records using a lot number.",
+        "cta": "Search DOFE Jobs",
+        "to": "/references"
+      },
+      {
+        "key": "cases",
+        "title": "My Previous Verifications",
+        "desc": "Continue reviewing saved cases.",
+        "cta": "Open Saved Cases",
+        "to": "/cases"
+      },
+      {
+        "key": "ai",
+        "title": "Ask Dravya AI",
+        "desc": "Ask questions about documents or website features.",
+        "cta": "Open Assistant",
+        "to": "/ai"
+      }
+    ],
+    "progressTitle": "My Verification Progress",
+    "totalCases": "Total Verification Cases",
+    "activeCases": "Cases Being Reviewed",
+    "reviewCases": "Cases Requiring Attention",
+    "completedCases": "Completed Reviews",
     "uploadedDocs": "Uploaded Documents",
-    "recentCases": "Recent Cases",
+    "recentCases": "Recent Verification Cases",
     "continueTitle": "Continue Where You Stopped",
+    "continueReview": "Continue Review",
     "openCase": "Open Case",
     "noCases": "You have not started a verification yet.",
-    "noCasesDesc": "Create your first verification case to upload your offer letter, check DOFE records, and track payments.",
+    "noCasesDesc": "Create your first verification case to upload your offer letter, check DOFE records, and track expenses.",
     "uploadPrompt": "Upload your offer letter to continue.",
     "uploadBtn": "Upload Document",
     "reviewPrompt": "Your document information is ready for review.",
     "reviewBtn": "Review Extracted Information",
+    "nextStepsTitle": "What Should I Do Next?",
+    "nextSteps": [
+      { "step": "Step 1", "text": "Upload your offer letter and contract." },
+      { "step": "Step 2", "text": "Review extracted information and compare employment conditions." },
+      { "step": "Step 3", "text": "Check differences, view official references and ask questions." }
+    ],
+    "importantTitle": "Important Information",
+    "importantNote": "Dravya helps you review employment information and spot differences between documents, but it does not provide official government approval or legal advice.",
+    "columns": {
+      "title": "Case Title",
+      "country": "Destination Country",
+      "employer": "Employer",
+      "position": "Job Position",
+      "updated": "Last Updated",
+      "status": "Status",
+      "action": "Action"
+    },
     "actions": {
       "upload_missing_documents": "Upload your offer letter or contract to continue",
       "review_extracted_fields": "Your document information is ready for review",

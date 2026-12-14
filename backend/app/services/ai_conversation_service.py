@@ -11,7 +11,7 @@ from app.models.document import Document
 from app.models.user import User
 from app.services.ai_provider import get_ai_provider
 from app.services.case_service import VerificationCaseService
-from app.services.context_retrieval_service import ContextRetrievalService
+from app.services.context_retrieval_service import ContextRetrievalService, WEBSITE_HELP_DOCS
 
 
 def _build_system_prompt(language: str, mode: str, context_text: str) -> str:
@@ -48,6 +48,69 @@ class AiConversationService:
                 if provider.is_configured()
                 else "Ask Dravya AI is not configured. Document verification and comparison remain available."
             ),
+        }
+
+    @staticmethod
+    def ask_public_help(prompt: str, language: str = "en", client_ip: str = "unknown") -> dict[str, Any]:
+        rate_limiter.check(f"ai-public:{client_ip}", limit=12, window_seconds=60)
+        lang = "ne" if language == "ne" else "en"
+        lowered = prompt.lower()
+        personal_markers = (
+            "my offer",
+            "my contract",
+            "my salary",
+            "my document",
+            "my case",
+            "uploaded",
+            "मेरो अफर",
+            "मेरो करार",
+            "मेरो तलब",
+            "मेरो कागजात",
+        )
+        if any(marker in lowered for marker in personal_markers):
+            return {
+                "content": (
+                    "कृपया साइन इन गरी आफ्ना कागजातहरू अपलोड गर्नुहोस् ताकि म तपाईंलाई ती बुझ्न मद्दत गर्न सकूँ।"
+                    if lang == "ne"
+                    else "Please sign in and upload your documents so I can help you understand them."
+                ),
+                "citations": [],
+                "status": "requires_login",
+                "requires_login": True,
+            }
+
+        provider = get_ai_provider()
+        if not provider.is_configured():
+            return {
+                "content": (
+                    "Ask Dravya AI अहिले कन्फिगर गरिएको छैन। कृपया पछि प्रयास गर्नुहोस् वा DOFE खोज प्रयोग गर्नुहोस्।"
+                    if lang == "ne"
+                    else "Ask Dravya AI is not configured. Document verification and DOFE search remain available."
+                ),
+                "citations": [],
+                "status": "unconfigured",
+                "requires_login": False,
+            }
+
+        help_context = "\n\n".join(f"[{doc['title']}]\n{doc['content']}" for doc in WEBSITE_HELP_DOCS)
+        system_prompt = _build_system_prompt(lang, "help", help_context)
+        result = provider.generate(system_prompt, [{"role": "user", "content": prompt}])
+        if result.error or not result.content:
+            return {
+                "content": (
+                    "माफ गर्नुहोस्, अहिले AI सेवामा समस्या आएको छ। कृपया एकछिनपछि पुनः प्रयास गर्नुहोस्।"
+                    if lang == "ne"
+                    else "Ask Dravya AI is temporarily unavailable. Please try again shortly."
+                ),
+                "citations": [],
+                "status": "failed",
+                "requires_login": False,
+            }
+        return {
+            "content": result.content,
+            "citations": [{"label": "Dravya Help Guide", "type": "help"}],
+            "status": "completed",
+            "requires_login": False,
         }
 
     @staticmethod
