@@ -13,6 +13,7 @@ export function CaseSubNav({ caseId }) {
     { path: `/cases/${caseId}/comparison`, label: lang === 'ne' ? 'तुलना' : 'Comparison' },
     { path: `/cases/${caseId}/findings`, label: lang === 'ne' ? 'निष्कर्षहरू' : 'Findings' },
     { path: `/cases/${caseId}/references`, label: lang === 'ne' ? 'DOFE सन्दर्भ' : 'DOFE Reference' },
+    { path: `/cases/${caseId}/payments`, label: lang === 'ne' ? 'भर्ना खर्च' : 'Payments' },
     { path: `/cases/${caseId}/checklist`, label: lang === 'ne' ? 'जाँचसूची' : 'Checklist' },
     { path: `/cases/${caseId}/report`, label: lang === 'ne' ? 'प्रतिवेदन' : 'Report' },
   ];

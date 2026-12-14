@@ -12,6 +12,7 @@ export function EmailSignupForm({ onError }) {
     full_name: '',
     email: '',
     password: '',
+    confirmPassword: '',
     preferred_language: lang,
   });
   const [busy, setBusy] = useState(false);
@@ -32,13 +33,18 @@ export function EmailSignupForm({ onError }) {
       onError?.(t.auth?.validation?.passwordShort || 'Password must be at least 8 characters.');
       return;
     }
+    if (form.password !== form.confirmPassword) {
+      onError?.(t.auth?.validation?.passwordMismatch || 'Passwords do not match.');
+      return;
+    }
 
     setBusy(true);
     try {
       const res = await register({
-        ...form,
         full_name: form.full_name.trim(),
         email: form.email.trim().toLowerCase(),
+        password: form.password,
+        preferred_language: form.preferred_language,
       });
       navigate('/verify-otp', {
         state: {
@@ -95,6 +101,19 @@ export function EmailSignupForm({ onError }) {
       </div>
       <div>
         <label className="block text-sm font-medium text-[#10263A] mb-1">
+          {t.auth?.confirmPasswordLabel || 'Confirm Password'}
+        </label>
+        <input
+          type="password"
+          required
+          minLength={8}
+          value={form.confirmPassword}
+          onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] focus:outline-none focus:ring-2 focus:ring-[#087F83]"
+        />
+      </div>
+      <div>
+        <label className="block text-sm font-medium text-[#10263A] mb-1">
           {t.auth?.languageLabel || 'Preferred Language'}
         </label>
         <select
@@ -111,7 +130,7 @@ export function EmailSignupForm({ onError }) {
         disabled={busy}
         className="w-full py-3 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white font-semibold transition-colors disabled:opacity-60"
       >
-        {busy ? '...' : t.nav.signup || t.nav.getStarted}
+        {busy ? '...' : t.nav.getStarted}
       </button>
     </form>
   );

@@ -50,6 +50,7 @@ export function AppLayout({ adminMode = false }) {
     { to: '/cases/create', label: t.nav.newVerification, Icon: PlusCircle },
     { to: '/documents', label: t.nav.myDocuments, Icon: FileText },
     { to: '/references', label: t.nav.dofeReferences, Icon: Search },
+    { to: '/payments', label: t.nav.payments, Icon: Receipt },
     { to: '/checklists', label: t.nav.checklists, Icon: CheckSquare },
     { to: '/ai', label: t.nav.askAi, Icon: Bot },
     { to: '/reports', label: t.nav.reports, Icon: Sparkles },

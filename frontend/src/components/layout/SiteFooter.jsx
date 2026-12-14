@@ -1,55 +1,40 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { ExternalLink, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
-import { LanguageSwitcher } from './LanguageSwitcher';
 
 export function SiteFooter() {
   const { t } = useI18n();
   return (
-    <footer className="bg-[#10263A] text-slate-200 mt-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-          <div className="md:col-span-2 space-y-3">
-            <div className="flex items-center gap-2.5 text-white font-bold text-lg">
-              <ShieldCheck className="w-6 h-6 text-[#EAF7F4]" />
-              <span>{t.brand}</span>
-            </div>
-            <p className="text-sm text-slate-300 leading-relaxed max-w-md">{t.footer.disclaimer}</p>
-            <div className="pt-2">
-              <LanguageSwitcher />
-            </div>
+    <footer className="bg-white border-t border-[#E1E8ED] text-[#64748B] mt-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-2 font-bold text-[#10263A]">
+            <ShieldCheck className="w-5 h-5 text-[#087F83]" />
+            <span>{t.brand}</span>
           </div>
 
-          <div className="space-y-2.5 text-sm">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {t.footer.quickLinks || 'Quick Links'}
-            </div>
-            <ul className="space-y-2">
-              <li><Link to="/" className="hover:text-white">{t.nav.home}</Link></li>
-              <li><Link to="/how-it-works" className="hover:text-white">{t.nav.howItWorks}</Link></li>
-              <li><Link to="/features" className="hover:text-white">{t.nav.features}</Link></li>
-              <li><Link to="/references" className="hover:text-white">{t.nav.references}</Link></li>
-              <li><Link to="/about" className="hover:text-white">{t.footer.about}</Link></li>
-            </ul>
-          </div>
-
-          <div className="space-y-2.5 text-sm">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {t.footer.legal || 'Trust & Support'}
-            </div>
-            <ul className="space-y-2">
-              <li><Link to="/contact" className="hover:text-white">{t.footer.contact}</Link></li>
-              <li><Link to="/privacy" className="hover:text-white">{t.footer.privacy}</Link></li>
-              <li><Link to="/terms" className="hover:text-white">{t.footer.terms}</Link></li>
-              <li><Link to="/help" className="hover:text-white">{t.footer.help}</Link></li>
-              <li className="text-xs text-slate-400 pt-1">{t.footer.contactEmail || 'support@dravya.local'}</li>
-            </ul>
-          </div>
+          <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            <Link to="/about" className="hover:text-[#10263A]">{t.footer.about}</Link>
+            <Link to="/help" className="hover:text-[#10263A]">{t.footer.help}</Link>
+            <Link to="/contact" className="hover:text-[#10263A]">{t.footer.contact}</Link>
+            <Link to="/privacy" className="hover:text-[#10263A]">{t.footer.privacy}</Link>
+            <Link to="/terms" className="hover:text-[#10263A]">{t.footer.terms}</Link>
+            <a
+              href="https://dofe.gov.np/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#087F83] hover:underline font-medium"
+            >
+              <span>{t.footer.officialDofe}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </nav>
         </div>
-        <div className="border-t border-slate-700/70 mt-10 pt-6 text-xs text-slate-400 flex flex-col sm:flex-row justify-between gap-2">
-          <span>© {new Date().getFullYear()} {t.footer.copyright || 'Dravya — Independent Foreign Employment Decision-Support Project.'}</span>
-          <span>English / नेपाली</span>
+
+        <div className="border-t border-[#E1E8ED] pt-4 flex flex-col sm:flex-row justify-between gap-2 text-xs">
+          <span>{t.footer.disclaimer}</span>
+          <span>© {new Date().getFullYear()} {t.brand}</span>
         </div>
       </div>
     </footer>

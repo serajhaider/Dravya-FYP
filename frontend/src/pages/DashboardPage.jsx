@@ -44,10 +44,26 @@ export function DashboardPage() {
     { label: t.dashboard.uploadedDocs, value: c.uploaded_documents, Icon: FileText },
   ];
 
+  const getActionPrompt = (act) => {
+    if (act.action_key === 'upload_missing_documents') {
+      return { text: t.dashboard.uploadPrompt, cta: t.dashboard.uploadBtn };
+    }
+    if (act.action_key === 'review_extracted_fields') {
+      return { text: t.dashboard.reviewPrompt, cta: t.dashboard.reviewBtn };
+    }
+    return {
+      text: t.dashboard.actions[act.action_key] || act.action_key,
+      cta: t.dashboard.openCase,
+    };
+  };
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-[#10263A]">{t.nav.dashboard}</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-[#10263A]">{t.nav.dashboard}</h1>
+          <p className="text-sm text-[#64748B] mt-0.5">{t.dashboard.subtitle}</p>
+        </div>
         <Link
           to="/cases/create"
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white text-sm font-semibold"
@@ -57,7 +73,7 @@ export function DashboardPage() {
         </Link>
       </div>
 
-      {/* Summary Cards */}
+      {/* Summary Counts */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         {cards.map(({ label, value, Icon }) => (
           <div key={label} className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">
@@ -81,7 +97,8 @@ export function DashboardPage() {
           </div>
           {data?.recent_cases?.length === 0 ? (
             <div className="p-8 text-center rounded-xl bg-[#F7F9FB] text-[#64748B] space-y-3">
-              <p>{t.dashboard.noCases}</p>
+              <p className="font-semibold text-[#10263A]">{t.dashboard.noCases}</p>
+              <p className="text-xs max-w-sm mx-auto">{t.dashboard.noCasesDesc}</p>
               <Link
                 to="/cases/create"
                 className="inline-flex px-4 py-2 rounded-lg bg-[#087F83] text-white text-sm font-semibold"
@@ -115,30 +132,32 @@ export function DashboardPage() {
           )}
         </div>
 
-        {/* Recommended Actions */}
+        {/* Continue Where You Stopped */}
         <div className="lg:col-span-5 bg-white rounded-2xl border border-[#E1E8ED] p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#10263A]">{t.dashboard.recommendedActions}</h2>
+          <h2 className="text-lg font-bold text-[#10263A]">{t.dashboard.continueTitle}</h2>
           {data?.recommended_actions?.length === 0 ? (
             <div className="p-6 rounded-xl bg-[#F7F9FB] text-sm text-[#64748B]">
-              Create a verification case and upload documents to see tailored next steps.
+              {t.dashboard.noCasesDesc}
             </div>
           ) : (
             <div className="space-y-3">
-              {data.recommended_actions.map((act, idx) => (
-                <Link
-                  key={idx}
-                  to={act.target_path}
-                  className="block p-3.5 rounded-xl bg-[#F7F9FB] hover:bg-[#EAF7F4]/60 border border-[#E1E8ED] transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#087F83]">{act.case_title}</span>
-                    <ArrowRight className="w-4 h-4 text-[#087F83]" />
-                  </div>
-                  <div className="text-sm font-medium text-[#10263A] mt-1">
-                    {t.dashboard.actions[act.action_key] || act.action_key}
-                  </div>
-                </Link>
-              ))}
+              {data.recommended_actions.map((act, idx) => {
+                const prompt = getActionPrompt(act);
+                return (
+                  <Link
+                    key={idx}
+                    to={act.target_path}
+                    className="block p-4 rounded-xl bg-[#F7F9FB] hover:bg-[#EAF7F4]/60 border border-[#E1E8ED] transition-colors space-y-2"
+                  >
+                    <div className="text-xs font-semibold text-[#087F83]">{act.case_title}</div>
+                    <div className="text-sm font-medium text-[#10263A]">{prompt.text}</div>
+                    <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#10263A]">
+                      <span>{prompt.cta}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#087F83]" />
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </div>

@@ -4,9 +4,16 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import admin, ai, auth, cases, documents, public
+from app.api.routes import (
+    admin_routes,
+    ai_routes,
+    auth_routes,
+    case_routes,
+    document_routes,
+    dofe_reference_routes,
+)
 from app.core.config import get_settings
-from app.core.database import ensure_app_schema
+from app.db.database import ensure_app_schema
 
 logger = logging.getLogger("dravya")
 settings = get_settings()
@@ -40,12 +47,12 @@ def create_app() -> FastAPI:
     )
 
     prefix = settings.API_V1_PREFIX
-    app.include_router(public.router, prefix=prefix)
-    app.include_router(auth.router, prefix=prefix)
-    app.include_router(cases.router, prefix=prefix)
-    app.include_router(documents.router, prefix=prefix)
-    app.include_router(ai.router, prefix=prefix)
-    app.include_router(admin.router, prefix=prefix)
+    app.include_router(dofe_reference_routes.router, prefix=prefix)
+    app.include_router(auth_routes.router, prefix=prefix)
+    app.include_router(case_routes.router, prefix=prefix)
+    app.include_router(document_routes.router, prefix=prefix)
+    app.include_router(ai_routes.router, prefix=prefix)
+    app.include_router(admin_routes.router, prefix=prefix)
 
     return app
 

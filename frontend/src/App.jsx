@@ -33,6 +33,7 @@ import { CaseDocumentsPage } from './pages/CaseDocumentsPage';
 import { CaseExtractionPage } from './pages/CaseExtractionPage';
 import { CaseComparisonPage } from './pages/CaseComparisonPage';
 import { CaseFindingsPage, FindingDetailPage } from './pages/CaseFindingsPage';
+import { CasePaymentsPage } from './pages/CasePaymentsPage';
 import { CaseReferencesPage } from './pages/CaseReferencesPage';
 import { CaseChecklistPage } from './pages/CaseChecklistPage';
 import { CaseReportPage } from './pages/CaseReportPage';
@@ -101,9 +102,11 @@ export default function App() {
               <Route path="/cases/:caseId/findings" element={<CaseFindingsPage />} />
               <Route path="/cases/:caseId/findings/:findingId" element={<FindingDetailPage />} />
               <Route path="/cases/:caseId/references" element={<CaseReferencesPage />} />
+              <Route path="/cases/:caseId/payments" element={<CasePaymentsPage />} />
               <Route path="/cases/:caseId/checklist" element={<CaseChecklistPage />} />
               <Route path="/cases/:caseId/report" element={<CaseReportPage />} />
               <Route path="/documents" element={<MyDocumentsPage />} />
+              <Route path="/payments" element={<CaseQuickPickerPage title="Recruitment Payments" section="payments" />} />
               <Route path="/checklists" element={<CaseQuickPickerPage title="My Checklists" section="checklist" />} />
               <Route path="/reports" element={<CaseQuickPickerPage title="Reports" section="report" />} />
               <Route path="/ai" element={<AskDravyaPage />} />

@@ -1,0 +1,292 @@
+{
+  "brand": "Dravya",
+  "tagline": "Independent Foreign Employment Verification Support",
+  "nav": {
+    "home": "Home",
+    "checkDofe": "Check DOFE Record",
+    "howToVerify": "How to Verify",
+    "help": "Help",
+    "about": "About",
+    "contact": "Contact",
+    "login": "Sign In",
+    "getStarted": "Get Started",
+    "dashboard": "Dashboard",
+    "myCases": "My Verification Cases",
+    "newVerification": "New Verification",
+    "myDocuments": "Uploaded Documents",
+    "dofeReferences": "DOFE References",
+    "payments": "Recruitment Payments",
+    "checklists": "Verification Checklist",
+    "askAi": "Ask Dravya AI",
+    "reports": "Reports",
+    "profile": "My Profile",
+    "settings": "Settings",
+    "admin": "Admin Console",
+    "logout": "Sign Out"
+  },
+  "hero": {
+    "headline": "Check Your Employment Offer Before You Decide.",
+    "subtext": "Review your offer letter and employment contract, check available DOFE records, and understand important differences in your employment conditions.",
+    "primaryCta": "Start Document Verification",
+    "secondaryCta": "Check DOFE Lot Number",
+    "note": "Dravya is an independent decision-support platform for Nepali migrant workers — not an official government portal, recruitment agency, or legal-advice service."
+  },
+  "quickSearch": {
+    "label": "Already have a DOFE lot number?",
+    "helper": "Search collected Department of Foreign Employment records without logging in.",
+    "placeholder": "Enter lot number (e.g. 321456)",
+    "button": "Check Record",
+    "searching": "Searching...",
+    "emptyError": "Please enter a DOFE lot number to check.",
+    "notFound": "No record found in the collected DOFE snapshot for this lot number. You can still create a verification case and compare your offer letter and contract.",
+    "retrievedAt": "Source data last retrieved:",
+    "openFull": "Open Complete Lot Record",
+    "rolesCount": "job role(s) in this lot"
+  },
+  "services": {
+    "heading": "Choose What You Want to Do",
+    "cards": [
+      {
+        "key": "verify",
+        "title": "Verify My Documents",
+        "desc": "Upload your employment offer and contract to compare important conditions.",
+        "action": "Start Verification",
+        "to": "/cases/create"
+      },
+      {
+        "key": "dofe",
+        "title": "Check DOFE Information",
+        "desc": "Find available official foreign employment reference information using a lot number.",
+        "action": "Search Records",
+        "to": "/references"
+      },
+      {
+        "key": "guide",
+        "title": "Understand Employment Conditions",
+        "desc": "Learn what to check in an offer letter before signing or paying recruitment charges.",
+        "action": "View Verification Guide",
+        "to": "/how-it-works"
+      }
+    ]
+  },
+  "checklistPreview": {
+    "heading": "What Should You Check Before Accepting an Offer?",
+    "subtitle": "Select any item below to see what to look for in your offer letter, contract, and DOFE record.",
+    "items": [
+      { "title": "Job title", "detail": "Verify that the exact trade or role (e.g., Carpenter, Helper) matches across your offer letter, contract, and DOFE lot." },
+      { "title": "Employer name", "detail": "Confirm the foreign company name is spelled consistently and matches the employer listed in the DOFE demand." },
+      { "title": "Salary and currency", "detail": "Check the basic monthly salary amount and currency (e.g., AED, QAR, MYR) without mixing allowances into basic pay." },
+      { "title": "Working hours", "detail": "Check daily and weekly working hours and whether rest days and overtime rules are stated clearly." },
+      { "title": "Accommodation", "detail": "Confirm whether housing is provided free of charge or deducted from salary." },
+      { "title": "Food arrangements", "detail": "Check if meals or a monthly food allowance are included in writing." },
+      { "title": "Contract duration", "detail": "Confirm the exact length of the contract (e.g., 2 years) and renewal/return terms." },
+      { "title": "Recruitment charges", "detail": "Record all fees requested or paid by currency and keep receipts before paying any additional amount." },
+      { "title": "DOFE lot information", "detail": "If you have a DOFE lot number, check the collected snapshot and confirm live status on official DOFE portals." }
+    ]
+  },
+  "howItWorks": {
+    "title": "How Dravya Helps",
+    "subtitle": "A straightforward six-step workflow from document upload to clear next steps.",
+    "steps": [
+      { "title": "Create a verification case", "desc": "Enter your destination, job title, and optional DOFE lot number." },
+      { "title": "Upload your documents", "desc": "Add your offer letter and employment contract privately." },
+      { "title": "Review extracted information", "desc": "Check and correct extracted terms with page numbers." },
+      { "title": "Compare employment conditions", "desc": "See matches, differences, and missing clauses side by side." },
+      { "title": "Check available DOFE references", "desc": "Link the matching lot and specific job role if available." },
+      { "title": "Review findings and next steps", "desc": "Use the checklist, payment tracker, and Ask Dravya AI." }
+    ]
+  },
+  "example": {
+    "badge": "Illustrative example — not an actual DOFE record",
+    "title": "Example Comparison: Salary Difference",
+    "offerLabel": "Offer salary",
+    "offerVal": "1,200 AED / month",
+    "contractLabel": "Contract salary",
+    "contractVal": "1,000 AED / month",
+    "diffLabel": "Difference",
+    "diffVal": "200 AED / month",
+    "note": "A 200 AED monthly difference equals 4,800 AED over a two-year contract. Dravya highlights the exact discrepancy and source pages so you can ask for written clarification before signing.",
+    "cta": "See How Comparison Works"
+  },
+  "resources": {
+    "title": "Help and Official Resources",
+    "subtitle": "Government websites are the authoritative sources for official foreign employment approvals. Use these verified portals alongside Dravya:",
+    "links": [
+      {
+        "title": "DOFE Foreign Job Search",
+        "desc": "Search live foreign employment demand approvals directly on the Department of Foreign Employment portal.",
+        "url": "https://foreignjob.dofe.gov.np/"
+      },
+      {
+        "title": "DOFE Official Website & Pre-Permission Info",
+        "desc": "Access official notices, recruitment agency lists, and pre-approval information from DOFE Nepal.",
+        "url": "https://dofe.gov.np/"
+      },
+      {
+        "title": "ShramSansar Portal",
+        "desc": "Official Government of Nepal foreign employment and labour service portal.",
+        "url": "https://shramsansar.gov.np/"
+      }
+    ]
+  },
+  "faq": {
+    "title": "Frequently Asked Questions",
+    "items": [
+      {
+        "q": "How can I check my DOFE lot number?",
+        "a": "Enter your lot number in the Quick DOFE Search box on the homepage or open Check DOFE Record. Every result shows the exact retrieval timestamp of the collected snapshot."
+      },
+      {
+        "q": "What if the salary is different in my contract?",
+        "a": "Dravya flags it as a Difference and shows both values with page citations. Do not sign or pay further fees until you receive written clarification."
+      },
+      {
+        "q": "Can I upload a scanned document?",
+        "a": "Yes. You can upload PDF files as well as PNG or JPG/JPEG scans or phone photos, and then review and edit any extracted fields."
+      },
+      {
+        "q": "What happens when DOFE information is unavailable?",
+        "a": "You can still create a verification case without a lot number, compare your offer letter and contract, and verify live status on foreignjob.dofe.gov.np."
+      },
+      {
+        "q": "Can I use Dravya in Nepali?",
+        "a": "Yes. Use the EN / नेपाली switcher in the top navigation bar or in your profile settings at any time."
+      },
+      {
+        "q": "Is Dravya an official government service?",
+        "a": "No. Dravya is an independent university-developed decision-support platform and is not affiliated with DOFE or any recruitment agency."
+      }
+    ]
+  },
+  "footer": {
+    "disclaimer": "Dravya is an independent decision-support service. Not an official DOFE service, recruitment agency, or legal advice.",
+    "about": "About",
+    "help": "Help",
+    "contact": "Contact",
+    "privacy": "Privacy Policy",
+    "terms": "Terms",
+    "officialDofe": "Official DOFE Portal"
+  },
+  "auth": {
+    "loginTitle": "Sign in to Dravya",
+    "loginSubtitle": "Access your private verification cases, documents, and AI assistant.",
+    "signupTitle": "Create your Dravya account",
+    "signupSubtitle": "Verify your email with a 6-digit OTP to start reviewing documents safely.",
+    "otpTitle": "Verify your email address",
+    "otpSubtitle": "Enter the 6-digit verification code sent to",
+    "otpLabel": "6-Digit OTP Code",
+    "otpVerifyBtn": "Verify & Activate Account",
+    "otpResendBtn": "Resend OTP",
+    "otpResendWait": "Resend available in",
+    "otpDevHint": "Development preview OTP:",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "confirmPasswordLabel": "Confirm password",
+    "fullNameLabel": "Full name",
+    "languageLabel": "Preferred language",
+    "forgotPasswordLink": "Forgot password?",
+    "orDivider": "OR",
+    "googleBtn": "Continue with Google",
+    "googleDevTitle": "Google Sign-In (Development Mode)",
+    "googleDevDesc": "Enter your Google email and name to test instant Google profile creation.",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?",
+    "validation": {
+      "invalidEmail": "Please enter a valid email address (e.g. name@gmail.com).",
+      "passwordShort": "Password must be at least 8 characters.",
+      "passwordMismatch": "Passwords do not match.",
+      "nameShort": "Please enter your full name (at least 2 characters).",
+      "otpLength": "Please enter the full 6-digit OTP code."
+    }
+  },
+  "profile": {
+    "title": "My Profile & Account Settings",
+    "fullName": "Full Name",
+    "email": "Email Address",
+    "phone": "Phone Number",
+    "gender": "Gender (Optional)",
+    "district": "District / Address (Optional)",
+    "preferredLanguage": "Preferred Language",
+    "avatarUrl": "Profile Photo URL (Optional)",
+    "workerType": "Account Role",
+    "workerTypes": {
+      "worker": "Migrant Worker",
+      "family": "Family Member",
+      "other": "Support Organization / Researcher / Other"
+    },
+    "providerBadge": "Sign-in Method",
+    "saveBtn": "Save Profile"
+  },
+  "dashboard": {
+    "welcome": "Welcome back",
+    "subtitle": "See the status of your employment verification and your next step.",
+    "newCase": "New Verification",
+    "totalCases": "Total Cases",
+    "activeCases": "Active Cases",
+    "reviewCases": "Requiring Review",
+    "completedCases": "Completed Cases",
+    "uploadedDocs": "Uploaded Documents",
+    "recentCases": "Recent Cases",
+    "continueTitle": "Continue Where You Stopped",
+    "openCase": "Open Case",
+    "noCases": "You have not started a verification yet.",
+    "noCasesDesc": "Create your first verification case to upload your offer letter, check DOFE records, and track payments.",
+    "uploadPrompt": "Upload your offer letter to continue.",
+    "uploadBtn": "Upload Document",
+    "reviewPrompt": "Your document information is ready for review.",
+    "reviewBtn": "Review Extracted Information",
+    "actions": {
+      "upload_missing_documents": "Upload your offer letter or contract to continue",
+      "review_extracted_fields": "Your document information is ready for review",
+      "review_comparison_findings": "Review comparison findings and evidence",
+      "check_dofe_reference": "Check available DOFE reference records",
+      "complete_checklist": "Complete your verification checklist"
+    }
+  },
+  "outcomes": {
+    "match": "Match",
+    "difference": "Difference",
+    "missing_from_offer": "Missing from Offer",
+    "missing_from_contract": "Missing from Contract",
+    "missing_from_both": "Missing from Both",
+    "needs_review": "Needs Review",
+    "insufficient_information": "Unable to Compare"
+  },
+  "fields": {
+    "job_position": "Job Position",
+    "salary": "Salary",
+    "currency": "Currency",
+    "salary_frequency": "Payment Frequency",
+    "working_hours": "Working Hours",
+    "overtime": "Overtime Terms",
+    "contract_duration": "Contract Period",
+    "employer": "Employer / Company",
+    "destination_country": "Destination Country",
+    "recruitment_agency": "Recruitment Agency",
+    "accommodation": "Accommodation",
+    "food": "Food",
+    "recruitment_charges": "Recruitment Charges",
+    "other_conditions": "Other Conditions"
+  },
+  "checklistItems": {
+    "job_position_checked": "Job title checked across documents",
+    "salary_checked": "Monthly salary and currency checked",
+    "working_hours_reviewed": "Daily/weekly working hours reviewed",
+    "overtime_terms_reviewed": "Overtime terms reviewed",
+    "accommodation_reviewed": "Accommodation provision reviewed",
+    "food_information_reviewed": "Food or meal allowance reviewed",
+    "contract_duration_checked": "Contract duration checked",
+    "recruitment_payments_recorded": "Recruitment charges and receipts recorded",
+    "dofe_reference_reviewed": "Official DOFE reference checked (if available)",
+    "outstanding_discrepancies_reviewed": "Outstanding differences reviewed and clarified"
+  },
+  "paymentCategories": {
+    "recruitment_service_charge": "Recruitment Service Charge",
+    "medical_examination": "Medical Examination",
+    "insurance": "Insurance",
+    "document_preparation": "Document Preparation",
+    "visa_related": "Visa-Related Payment",
+    "travel_expense": "Travel Expense",
+    "other": "Other"
+  }
+}
