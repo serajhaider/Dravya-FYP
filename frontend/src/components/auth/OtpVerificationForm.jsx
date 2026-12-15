@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 
@@ -7,6 +7,8 @@ export function OtpVerificationForm({ initialEmail = '', initialDevOtp = null })
   const { user, verifyOtp, resendOtp } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
+  const safeNext = location.state?.next && location.state.next.startsWith('/') ? location.state.next : null;
 
   const [email, setEmail] = useState(initialEmail || user?.email || '');
   const [otpCode, setOtpCode] = useState('');
@@ -34,7 +36,7 @@ export function OtpVerificationForm({ initialEmail = '', initialDevOtp = null })
     setBusy(true);
     try {
       await verifyOtp(email.trim().toLowerCase(), cleaned);
-      navigate('/settings?welcome=1');
+      navigate(safeNext || '/settings?welcome=1');
     } catch (err) {
       setError(err.message);
     } finally {

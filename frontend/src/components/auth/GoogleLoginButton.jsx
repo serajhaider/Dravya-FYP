@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -9,6 +9,9 @@ export function GoogleLoginButton({ autoOpen = false, onError }) {
   const { googleLogin } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const rawNext = params.get('next');
+  const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
   const [config, setConfig] = useState({ client_id: null, dev_mode: false });
   const [showDevModal, setShowDevModal] = useState(false);
   const [googleEmail, setGoogleEmail] = useState('');
@@ -35,7 +38,7 @@ export function GoogleLoginButton({ autoOpen = false, onError }) {
           try {
             setBusy(true);
             const data = await googleLogin({ id_token: response.credential });
-            navigate(data.user?.role === 'admin' ? '/admin' : '/dashboard');
+            navigate(data.user?.role === 'admin' ? '/admin' : safeNext || '/dashboard');
           } catch (err) {
             onError?.(err.message);
           } finally {
@@ -62,7 +65,7 @@ export function GoogleLoginButton({ autoOpen = false, onError }) {
         full_name: googleName.trim() || googleEmail.split('@')[0],
       });
       setShowDevModal(false);
-      navigate(data.user?.role === 'admin' ? '/admin' : '/dashboard');
+      navigate(data.user?.role === 'admin' ? '/admin' : safeNext || '/dashboard');
     } catch (err) {
       onError?.(err.message);
     } finally {

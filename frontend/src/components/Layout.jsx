@@ -15,7 +15,7 @@ export function PublicLayout() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F9FB]">
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <div key={pathname} className="animate-page-enter">
           <Outlet />
         </div>

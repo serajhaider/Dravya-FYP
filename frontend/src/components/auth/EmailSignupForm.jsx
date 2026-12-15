@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { isValidEmail } from './emailValidation';
@@ -8,6 +8,9 @@ export function EmailSignupForm({ onError }) {
   const { register } = useAuth();
   const { t, lang } = useI18n();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const rawNext = params.get('next');
+  const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
   const [form, setForm] = useState({
     full_name: '',
     email: '',
@@ -50,6 +53,7 @@ export function EmailSignupForm({ onError }) {
         state: {
           email: res.user?.email || form.email.trim().toLowerCase(),
           devOtpPreview: res.dev_otp_preview || null,
+          next: safeNext,
         },
       });
     } catch (err) {

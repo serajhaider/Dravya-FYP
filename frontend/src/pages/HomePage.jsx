@@ -1,26 +1,48 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { HeroSection } from '../components/home/HeroSection';
-import { HomeAiSection } from '../components/home/HomeAiSection';
+import { DofeSearchSection } from '../components/home/DofeSearchSection';
 import { HowItWorksSection } from '../components/home/HowItWorksSection';
-import { PrivacySafetySection } from '../components/home/PrivacySafetySection';
+import { ExpenseCalculatorSection } from '../components/home/ExpenseCalculatorSection';
 import { ChecklistPreviewSection } from '../components/home/ChecklistPreviewSection';
 import { FaqSection } from '../components/home/FaqSection';
-import { FloatingAiAssistant } from '../components/ai/FloatingAiAssistant';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export function HomePage() {
   useDocumentTitle('Home');
-  const [aiOpen, setAiOpen] = useState(false);
+  const lotInputRef = useRef(null);
+  const [extraQuestions, setExtraQuestions] = useState([]);
+
+  const scrollToAndFocusSearch = () => {
+    document.getElementById('dofe-search')?.scrollIntoView({ behavior: 'smooth' });
+    setTimeout(() => lotInputRef.current?.focus(), 250);
+  };
+
+  const scrollToSection = (id) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleAddSalaryQuestion = (q) => {
+    setExtraQuestions((prev) => (prev.includes(q) ? prev : [...prev, q]));
+  };
 
   return (
     <div>
-      <HeroSection />
-      <HomeAiSection onOpenAi={() => setAiOpen(true)} />
-      <HowItWorksSection />
-      <PrivacySafetySection />
-      <ChecklistPreviewSection />
+      <HeroSection
+        onCheckDofeClick={scrollToAndFocusSearch}
+        onAddSalaryQuestion={handleAddSalaryQuestion}
+      />
+      <DofeSearchSection lotInputRef={lotInputRef} />
+      <HowItWorksSection
+        onFocusSearch={scrollToAndFocusSearch}
+        onFocusExpense={() => scrollToSection('expense-calculator')}
+        onFocusChecklist={() => scrollToSection('pre-departure-checklist')}
+      />
+      <ExpenseCalculatorSection />
+      <ChecklistPreviewSection
+        extraQuestions={extraQuestions}
+        onDismissExtra={() => setExtraQuestions([])}
+      />
       <FaqSection />
-      <FloatingAiAssistant open={aiOpen} onOpenChange={setAiOpen} />
     </div>
   );
 }

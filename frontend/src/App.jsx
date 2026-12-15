@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider } from './context/I18nContext';
 import { AppLayout, PublicLayout } from './components/Layout';
@@ -48,6 +48,11 @@ import {
   AdminUsersPage,
 } from './pages/AdminPages';
 
+function DofeSearchRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/references${search || ''}`} replace />;
+}
+
 function RequireAuth({ children, adminOnly = false }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="p-8 text-center text-[#64748B]">Loading...</div>;
@@ -73,6 +78,7 @@ export default function App() {
               <Route path="/features" element={<FeaturesPage />} />
               <Route path="/references" element={<ReferencesPage />} />
               <Route path="/references/:lot" element={<ReferenceDetailPage />} />
+              <Route path="/dofe-search" element={<DofeSearchRedirect />} />
               <Route path="/contact" element={<ContactPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />

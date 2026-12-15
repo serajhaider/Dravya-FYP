@@ -1,86 +1,155 @@
 import React from 'react';
-import { FileCheck2, GitCompare, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, CheckSquare, FileText, Receipt, Search } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { Reveal } from '../common/MotionPrimitives';
 
-export function HowItWorksSection() {
+export function HowItWorksSection({ onFocusSearch, onFocusExpense, onFocusChecklist }) {
   const { lang } = useI18n();
+  const { user } = useAuth();
 
-  const steps =
+  const stages =
     lang === 'ne'
       ? [
           {
-            num: '1',
-            title: 'कागजात अपलोड गर्नुहोस्',
-            desc: 'आफ्नो अफर लेटर र रोजगार करारपत्र (PDF वा फोटो) सुरक्षित निजी केसमा अपलोड गर्नुहोस्।',
-            Icon: Upload,
+            stage: 'अपलोड',
+            steps: [
+              { num: 1, text: 'निजी केसमा आफ्नो अफर लेटर र करारपत्र अपलोड गर्नुहोस्।' },
+              { num: 2, text: 'पृष्ठअनुसार निकालिएका सर्तहरू समीक्षा र सुधार गर्नुहोस्।' },
+            ],
           },
           {
-            num: '2',
-            title: 'सर्तहरू तुलना गर्नुहोस्',
-            desc: 'तलब, पद, कार्यघण्टा, खाना, आवास र उपलब्ध DOFE अभिलेखबीच स्पष्ट तुलना गर्नुहोस्।',
-            Icon: GitCompare,
+            stage: 'तुलना',
+            steps: [
+              { num: 3, text: 'अफर लेटर र करारपत्रका सर्तहरू सँगै राखेर तुलना गर्नुहोस्।' },
+              { num: 4, text: 'प्रमाण हेर्न फरक परेका र छुटेका विवरण खोल्नुहोस्।' },
+            ],
           },
           {
-            num: '3',
-            title: 'निष्कर्ष समीक्षा गर्नुहोस्',
-            desc: 'मिलेको, फरक परेको वा छुटेको विवरण स्रोत पृष्ठसहित हेर्नुहोस् र प्रश्न सोध्नुहोस्।',
-            Icon: FileCheck2,
+            stage: 'समीक्षा',
+            steps: [
+              { num: 5, text: 'सही DOFE लट र पद छानेर सन्दर्भसँग तुलना समीक्षा गर्नुहोस्।' },
+              { num: 6, text: 'प्रश्न सूची तयार गर्नुहोस् वा Ask Dravya AI बाट बुझ्नुहोस्।' },
+            ],
           },
         ]
       : [
           {
-            num: '1',
-            title: 'Upload documents',
-            desc: 'Upload your offer letter and employment contract (PDF or photo) into your private verification case.',
-            Icon: Upload,
+            stage: 'Upload',
+            steps: [
+              { num: 1, text: 'Upload your offer letter and contract in a private case.' },
+              { num: 2, text: 'Review and correct extracted terms against the pages.' },
+            ],
           },
           {
-            num: '2',
-            title: 'Compare conditions',
-            desc: 'Review extracted salary, job title, hours, food, accommodation, and available DOFE records side by side.',
-            Icon: GitCompare,
+            stage: 'Compare',
+            steps: [
+              { num: 3, text: 'Compare the offer and contract side by side.' },
+              { num: 4, text: 'Open differences and missing terms to see the evidence.' },
+            ],
           },
           {
-            num: '3',
-            title: 'Review findings',
-            desc: 'Inspect clear matches, differences, and missing fields with source page citations before deciding.',
-            Icon: FileCheck2,
+            stage: 'Review',
+            steps: [
+              { num: 5, text: 'Choose the correct DOFE lot and role, then review the comparison with that reference.' },
+              { num: 6, text: 'Prepare questions or use Ask Dravya AI to clarify a term from your own case.' },
+            ],
           },
         ];
 
+  const verifyTarget = user ? '/cases/create' : '/register?next=%2Fcases%2Fcreate';
+
   return (
-    <section id="how-it-works" className="bg-[#F7F9FB] bg-dot-grid border-b border-[#E1E8ED] py-14">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <section id="how-it-works" className="bg-white border-b border-[#E1E8ED] py-12 scroll-mt-20">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-10">
         <Reveal>
-          <div className="mb-8 space-y-1.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#087F83]">
-              {lang === 'ne' ? 'प्रमाणीकरण प्रक्रिया' : 'Verification Process'}
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#10263A]">
-              {lang === 'ne' ? 'तीन सरल चरणमा जाँच गर्नुहोस्' : 'Three Simple Steps'}
+          <div className="space-y-6">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0B252E]">
+              {lang === 'ne' ? 'द्रव्यले कसरी काम गर्छ' : 'How Dravya Works'}
             </h2>
+
+            <div className="grid md:grid-cols-3 gap-5">
+              {stages.map((group) => (
+                <div
+                  key={group.stage}
+                  className="rounded-2xl bg-[#F7F9FB] border border-[#E1E8ED] p-5 space-y-4"
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#0D7A7A]">
+                    {group.stage}
+                  </div>
+                  <ol className="space-y-3">
+                    {group.steps.map((s) => (
+                      <li key={s.num} className="flex items-start gap-3 text-sm text-[#182532]">
+                        <span className="w-6 h-6 rounded-full bg-[#0B252E] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          {s.num}
+                        </span>
+                        <span className="leading-relaxed">{s.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </div>
           </div>
         </Reveal>
 
-        <div className="grid md:grid-cols-3 gap-5">
-          {steps.map(({ num, title, desc, Icon }, idx) => (
-            <Reveal key={title} delay={idx * 90}>
-              <div className="card-interactive relative bg-white rounded-2xl border border-[#E1E8ED] p-6 space-y-3 h-full">
-                <div className="flex items-center justify-between">
-                  <div className="w-11 h-11 rounded-xl bg-[#EAF7F4] text-[#087F83] flex items-center justify-center shadow-inner">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <span className="w-7 h-7 rounded-full bg-[#10263A] text-white text-xs font-bold flex items-center justify-center">
-                    {num}
-                  </span>
-                </div>
-                <h3 className="text-base font-bold text-[#10263A]">{title}</h3>
-                <p className="text-sm text-[#64748B] leading-relaxed">{desc}</p>
-              </div>
-            </Reveal>
-          ))}
-        </div>
+        {/* Merged Core Verification Tools */}
+        <Reveal delay={80}>
+          <div className="space-y-4">
+            <h3 className="text-lg font-bold text-[#0B252E]">
+              {lang === 'ne' ? 'मुख्य प्रमाणीकरण उपकरणहरू' : 'Core Verification Tools'}
+            </h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <button
+                type="button"
+                onClick={onFocusSearch}
+                className="min-h-[44px] text-left rounded-xl border border-[#E1E8ED] bg-white hover:border-[#0D7A7A] p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#0B252E]">
+                  <Search className="w-4 h-4 text-[#0D7A7A] shrink-0" />
+                  <span>{lang === 'ne' ? 'मसँग लट नम्बर छ' : 'I have a lot number'}</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[#64748B] shrink-0" />
+              </button>
+
+              <Link
+                to={verifyTarget}
+                className="min-h-[44px] rounded-xl border border-[#E1E8ED] bg-white hover:border-[#0D7A7A] p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#0B252E]">
+                  <FileText className="w-4 h-4 text-[#0D7A7A] shrink-0" />
+                  <span>{lang === 'ne' ? 'मसँग दुई कागजात छन्' : 'I have two documents'}</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[#64748B] shrink-0" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={onFocusExpense}
+                className="min-h-[44px] text-left rounded-xl border border-[#E1E8ED] bg-white hover:border-[#0D7A7A] p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#0B252E]">
+                  <Receipt className="w-4 h-4 text-[#0D7A7A] shrink-0" />
+                  <span>{lang === 'ne' ? 'मसँग रसिदहरू छन्' : 'I have receipts'}</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[#64748B] shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onFocusChecklist}
+                className="min-h-[44px] text-left rounded-xl border border-[#E1E8ED] bg-white hover:border-[#0D7A7A] p-4 flex items-center justify-between gap-3 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#0B252E]">
+                  <CheckSquare className="w-4 h-4 text-[#0D7A7A] shrink-0" />
+                  <span>{lang === 'ne' ? 'म अरूलाई सघाउँदै छु' : "I'm helping someone"}</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[#64748B] shrink-0" />
+              </button>
+            </div>
+          </div>
+        </Reveal>
       </div>
     </section>
   );

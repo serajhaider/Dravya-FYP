@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { isValidEmail } from './emailValidation';
@@ -8,6 +8,9 @@ export function EmailLoginForm({ onError }) {
   const { login } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const rawNext = params.get('next');
+  const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,10 +26,10 @@ export function EmailLoginForm({ onError }) {
     try {
       const user = await login(email.trim().toLowerCase(), password);
       if (user.auth_provider === 'email' && !user.email_verified_at && user.role !== 'admin') {
-        navigate('/verify-otp', { state: { email: user.email } });
+        navigate('/verify-otp', { state: { email: user.email, next: safeNext } });
         return;
       }
-      navigate(user.role === 'admin' ? '/admin' : '/dashboard');
+      navigate(user.role === 'admin' ? '/admin' : safeNext || '/dashboard');
     } catch (err) {
       onError?.(err.message);
     } finally {

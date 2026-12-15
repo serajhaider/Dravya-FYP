@@ -1,41 +1,77 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Briefcase, Clock, ExternalLink, Search } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
+import { normalizeNepaliDigits } from '../features/home/numberUtils';
 
 export function ReferencesPage() {
   const { lang } = useI18n();
-  const [filters, setFilters] = useState({ lot_no: '', country: '', company: '', skill: '', currency: '' });
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState({
+    lot_no: searchParams.get('lot_no') || '',
+    country: searchParams.get('country') || '',
+    company: searchParams.get('company') || '',
+    skill: searchParams.get('skill') || '',
+    agency: searchParams.get('agency') || '',
+    currency: searchParams.get('currency') || '',
+  });
+  const page = Math.max(1, Number(searchParams.get('page') || 1));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const reqSeq = useRef(0);
 
-  const loadRefs = async (p = 1) => {
+  const loadRefs = async (activeFilters, targetPage, signal) => {
+    const seq = ++reqSeq.current;
     setLoading(true);
-    const params = new URLSearchParams({ page: String(p), page_size: '12' });
-    Object.entries(filters).forEach(([k, v]) => {
-      if (v.trim()) params.set(k, v.trim());
+    const params = new URLSearchParams({ page: String(targetPage), page_size: '12' });
+    Object.entries(activeFilters).forEach(([k, v]) => {
+      const cleaned = k === 'lot_no' ? normalizeNepaliDigits(v).trim() : (v || '').trim();
+      if (cleaned) params.set(k, cleaned);
     });
     try {
-      const res = await apiRequest(`/references?${params.toString()}`);
-      setData(res);
+      const res = await apiRequest(`/references?${params.toString()}`, { signal });
+      if (seq === reqSeq.current) setData(res);
     } catch (err) {
-      setData({ db_available: false, notice: err.message, items: [], total: 0 });
+      if (err.name !== 'AbortError' && seq === reqSeq.current) {
+        setData({ db_available: false, notice: err.message, items: [], total: 0 });
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadRefs(page);
-  }, [page]);
+    const nextFilters = {
+      lot_no: searchParams.get('lot_no') || '',
+      country: searchParams.get('country') || '',
+      company: searchParams.get('company') || '',
+      skill: searchParams.get('skill') || '',
+      agency: searchParams.get('agency') || '',
+      currency: searchParams.get('currency') || '',
+    };
+    setFilters(nextFilters);
+    const controller = new AbortController();
+    loadRefs(nextFilters, page, controller.signal);
+    return () => controller.abort();
+  }, [searchParams]);
+
+  const setPage = (nextPage) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(nextPage));
+    setSearchParams(next);
+  };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    setPage(1);
-    loadRefs(1);
+    const next = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      const cleaned = k === 'lot_no' ? normalizeNepaliDigits(v).trim() : (v || '').trim();
+      if (cleaned) next.set(k, cleaned);
+    });
+    next.set('page', '1');
+    setSearchParams(next);
   };
 
   return (
