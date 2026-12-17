@@ -64,77 +64,76 @@ export function EmailSignupForm({ onError }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label className="block text-sm font-medium text-[#10263A] mb-1">
-          {t.auth?.fullNameLabel || 'Full Name'}
-        </label>
-        <input
-          required
-          minLength={2}
-          value={form.full_name}
-          onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] focus:outline-none focus:ring-2 focus:ring-[#087F83]"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-[#10263A] mb-1">
-          {t.auth?.emailLabel || 'Email address'}
-        </label>
-        <input
-          type="email"
-          required
-          placeholder="name@gmail.com"
-          value={form.email}
-          onChange={(e) => setForm({ ...form, email: e.target.value })}
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] focus:outline-none focus:ring-2 focus:ring-[#087F83]"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-[#10263A] mb-1">
-          {t.auth?.passwordLabel || 'Password'} (8+)
-        </label>
-        <input
-          type="password"
-          required
-          minLength={8}
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] focus:outline-none focus:ring-2 focus:ring-[#087F83]"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-[#10263A] mb-1">
-          {t.auth?.confirmPasswordLabel || 'Confirm Password'}
-        </label>
-        <input
-          type="password"
-          required
-          minLength={8}
-          value={form.confirmPassword}
-          onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] focus:outline-none focus:ring-2 focus:ring-[#087F83]"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-[#10263A] mb-1">
-          {t.auth?.languageLabel || 'Preferred Language'}
-        </label>
-        <select
-          value={form.preferred_language}
-          onChange={(e) => setForm({ ...form, preferred_language: e.target.value })}
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] bg-white focus:outline-none focus:ring-2 focus:ring-[#087F83]"
-        >
-          <option value="en">English</option>
-          <option value="ne">नेपाली (Nepali)</option>
-        </select>
+    <form onSubmit={handleSubmit} className="auth-register-form">
+      <div className="auth-register-fields">
+        <div className="auth-field-group">
+          <label htmlFor="signup-name" className="auth-label">
+            {t.auth?.fullNameLabel || 'Full Name'}
+          </label>
+          <input
+            id="signup-name"
+            type="text"
+            required
+            minLength={2}
+            autoComplete="name"
+            value={form.full_name}
+            onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+            className="auth-input"
+          />
+        </div>
+        <div className="auth-field-group">
+          <label htmlFor="signup-email" className="auth-label">
+            {t.auth?.emailLabel || 'Email address'}
+          </label>
+          <input
+            id="signup-email"
+            type="email"
+            required
+            autoComplete="email"
+            inputMode="email"
+            placeholder="name@gmail.com"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            className="auth-input"
+          />
+        </div>
+        <div className="auth-field-group">
+          <label htmlFor="signup-password" className="auth-label">
+            {t.auth?.passwordLabel || 'Password'} (8+)
+          </label>
+          <input
+            id="signup-password"
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            className="auth-input"
+          />
+        </div>
+        <div className="auth-field-group">
+          <label htmlFor="signup-confirm-password" className="auth-label">
+            {t.auth?.confirmPasswordLabel || 'Confirm Password'}
+          </label>
+          <input
+            id="signup-confirm-password"
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={form.confirmPassword}
+            onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+            className="auth-input"
+          />
+        </div>
       </div>
       <button
         type="submit"
         disabled={busy}
-        className="w-full py-3 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white font-semibold transition-colors disabled:opacity-60"
+        className="auth-submit btn-interactive"
       >
-        {busy ? '...' : t.nav.getStarted}
+        {busy ? '…' : t.auth?.createAccount || t.nav.getStarted}
       </button>
     </form>
   );

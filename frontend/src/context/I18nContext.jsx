@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { translations } from '../i18n/translations';
 
 const I18nContext = createContext(null);
@@ -8,6 +8,10 @@ export function I18nProvider({ children }) {
     const saved = localStorage.getItem('dravya_lang');
     return saved === 'ne' ? 'ne' : 'en';
   });
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const setLang = (next) => {
     const valid = next === 'ne' ? 'ne' : 'en';

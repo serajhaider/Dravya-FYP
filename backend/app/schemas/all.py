@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -14,6 +14,9 @@ class UserOut(BaseModel):
     gender: Optional[str] = None
     district: Optional[str] = None
     avatar_url: Optional[str] = None
+    has_profile_photo: bool = False
+    has_password: bool = False
+    has_google_identity: bool = False
     preferred_language: str
     is_active: bool
     email_verified_at: Optional[datetime] = None
@@ -37,18 +40,17 @@ class LoginRequest(BaseModel):
 
 class UserUpdateRequest(BaseModel):
     full_name: Optional[str] = Field(None, min_length=2, max_length=150)
-    preferred_language: Optional[str] = None
-    worker_type: Optional[str] = None
+    preferred_language: Optional[Literal["en", "ne"]] = None
+    worker_type: Optional[Literal["worker", "family", "other"]] = None
     phone_number: Optional[str] = Field(None, max_length=30)
     gender: Optional[str] = Field(None, max_length=30)
     district: Optional[str] = Field(None, max_length=100)
-    avatar_url: Optional[str] = Field(None, max_length=500)
     accept_ai_consent: Optional[bool] = None
 
 
 class VerifyOtpRequest(BaseModel):
     email: EmailStr
-    otp_code: str = Field(..., min_length=6, max_length=6)
+    otp_code: str = Field(..., pattern=r"^\d{6}$")
 
 
 class ResendOtpRequest(BaseModel):
@@ -56,10 +58,20 @@ class ResendOtpRequest(BaseModel):
 
 
 class GoogleLoginRequest(BaseModel):
-    id_token: Optional[str] = None
-    email: Optional[EmailStr] = None
-    full_name: Optional[str] = None
-    avatar_url: Optional[str] = None
+    id_token: str = Field(..., min_length=20)
+
+
+class GoogleLinkRequest(BaseModel):
+    id_token: str = Field(..., min_length=20)
+
+
+class EmailChangeRequest(BaseModel):
+    new_email: EmailStr
+    current_password: Optional[str] = Field(None, min_length=1, max_length=128)
+
+
+class EmailChangeConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=256)
 
 
 class ChangePasswordRequest(BaseModel):

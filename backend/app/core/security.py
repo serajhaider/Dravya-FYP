@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
+import hmac
 import secrets
 from typing import Any, Optional
 
@@ -30,6 +31,10 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 def hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def hash_otp(otp_code: str) -> str:
+    return hmac.new(settings.SECRET_KEY.encode("utf-8"), otp_code.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def generate_secure_token(nbytes: int = 32) -> str:
@@ -97,6 +102,8 @@ def get_current_user(
     user = db.get(User, int(user_id))
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or not found")
+    if user.role != "admin" and user.auth_provider == "email" and not user.email_verified_at:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verify your email to access your account.")
 
     sid = payload.get("sid")
     if sid:

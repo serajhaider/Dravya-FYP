@@ -44,6 +44,25 @@ export async function apiRequest(path, options = {}) {
   return data;
 }
 
+export async function apiBlobRequest(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getStoredToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (!res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    const message =
+      typeof data === 'object' && data !== null
+        ? data.detail || data.message || 'Request failed'
+        : String(data || 'Request failed');
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
+  }
+  return res.blob();
+}
+
 export function buildAuthorizedFileUrl(path) {
   const token = getStoredToken();
   const sep = path.includes('?') ? '&' : '?';

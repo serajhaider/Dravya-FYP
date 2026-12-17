@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,6 +51,22 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "noreply@dravya.local"
+    SMTP_USE_SSL: bool = False
+    SMTP_USE_STARTTLS: bool = True
+    MAX_PROFILE_PHOTO_SIZE_MB: int = 5
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if self.APP_ENV.lower() == "production":
+            if (
+                len(self.SECRET_KEY) < 32
+                or self.SECRET_KEY.startswith("dravya-dev-")
+                or "change-this" in self.SECRET_KEY.lower()
+            ):
+                raise ValueError("Production requires a unique SECRET_KEY of at least 32 characters.")
+            if self.APP_DEBUG:
+                raise ValueError("APP_DEBUG must be false in production.")
+        return self
 
     @property
     def cors_origin_list(self) -> List[str]:

@@ -21,11 +21,12 @@ backend/app/
 ```
 
 ### Key Modules
-- **`models/`**: `User`, `EmailOtpToken`, `VerificationCase`, `UploadedDocument`, `ExtractedCondition`, `ComparisonResult`, `Finding`, `RecruitmentPayment` (expense log), `VerificationChecklistItem`, `AiConversation`, `AiMessage`, `AuditLog`.
+- **`models/`**: `User`, `UserAuthIdentity`, `UserSession`, `EmailOtpToken`, `EmailChangeToken`, `VerificationCase`, `Document`, `ExtractedCondition`, `Comparison`, `Finding`, `RecruitmentPayment` (expense log), `VerificationChecklistItem`, `AiConversation`, `AiMessage`, `AuditLog`.
 - **`db/database.py`**: Manages SQLAlchemy engine and session lifecycle. Application tables live in the isolated `dravya` schema; `public.dofe_*` tables collected by `n8n` are queried read-only.
-- **`repositories/`**: Encapsulates reusable PostgreSQL queries (e.g., `case_repository.py`, `dofe_repository.py`).
+- **`repositories/`**: Encapsulates reusable PostgreSQL queries (e.g., `user_repository.py`, `case_repository.py`, `dofe_repository.py`).
 - **`services/`**:
-  - `auth_service.py`: Registration, 6-digit OTP generation/verification, Google OAuth verification, session management.
+  - `auth_service.py` & `email_service.py`: Verified email signup/login, OTP/password-reset/email-change delivery, Google ID-token verification, identity linking and session management.
+  - `profile_service.py`: Validates, normalizes, stores and removes private profile photos.
   - `document_extraction_service.py` & `ocr_service.py`: PDF/image text extraction with page citations.
   - `comparison_service.py`: Deterministic field-by-field comparison across Offer Letter, Contract, and DOFE snapshot.
   - `dofe_reference_service.py`: Read-only search across `public.dofe_reference_jobs`, `public.dofe_reference_snapshot`, and `public.dofe_lots`.

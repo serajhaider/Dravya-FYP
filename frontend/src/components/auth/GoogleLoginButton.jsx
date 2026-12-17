@@ -3,138 +3,85 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
-import { isValidEmail } from './emailValidation';
 
-export function GoogleLoginButton({ autoOpen = false, onError }) {
+export function GoogleLoginButton({ autoOpen = false, onError, onCredential, label }) {
   const { googleLogin } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const rawNext = params.get('next');
   const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
-  const [config, setConfig] = useState({ client_id: null, dev_mode: false });
-  const [showDevModal, setShowDevModal] = useState(false);
-  const [googleEmail, setGoogleEmail] = useState('');
-  const [googleName, setGoogleName] = useState('');
+  const [config, setConfig] = useState({ client_id: null, enabled: false });
   const [busy, setBusy] = useState(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
 
   useEffect(() => {
     apiRequest('/auth/google-config')
-      .then((res) => setConfig(res))
-      .catch(() => {});
+      .then(setConfig)
+      .catch(() => setConfig({ client_id: null, enabled: false }))
+      .finally(() => setConfigLoaded(true));
   }, []);
 
-  useEffect(() => {
-    if (autoOpen && config.dev_mode && !config.client_id) {
-      setShowDevModal(true);
-    }
-  }, [autoOpen, config]);
-
   const handleGoogleClick = () => {
-    if (config.client_id && window.google?.accounts?.id) {
-      window.google.accounts.id.initialize({
-        client_id: config.client_id,
-        callback: async (response) => {
-          try {
-            setBusy(true);
+    if (!config.enabled || !config.client_id) {
+      onError?.(t.auth?.googleUnavailable || 'Google sign-in is not configured.');
+      return;
+    }
+    if (!window.google?.accounts?.id) {
+      onError?.('Google sign-in could not load. Check your connection and try again.');
+      return;
+    }
+
+    window.google.accounts.id.initialize({
+      client_id: config.client_id,
+      callback: async (response) => {
+        if (!response?.credential) {
+          onError?.('Google did not return a sign-in credential. Please try again.');
+          return;
+        }
+        setBusy(true);
+        try {
+          if (onCredential) {
+            await onCredential(response.credential);
+          } else {
             const data = await googleLogin({ id_token: response.credential });
             navigate(data.user?.role === 'admin' ? '/admin' : safeNext || '/dashboard');
-          } catch (err) {
-            onError?.(err.message);
-          } finally {
-            setBusy(false);
           }
-        },
-      });
-      window.google.accounts.id.prompt();
-      return;
-    }
-    setShowDevModal(true);
+        } catch (err) {
+          onError?.(err.message);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+    window.google.accounts.id.prompt();
   };
 
-  const handleDevSubmit = async (e) => {
-    e.preventDefault();
-    if (!isValidEmail(googleEmail)) {
-      onError?.(t.auth?.validation?.invalidEmail || 'Please enter a valid email address.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = await googleLogin({
-        email: googleEmail.trim().toLowerCase(),
-        full_name: googleName.trim() || googleEmail.split('@')[0],
-      });
-      setShowDevModal(false);
-      navigate(data.user?.role === 'admin' ? '/admin' : safeNext || '/dashboard');
-    } catch (err) {
-      onError?.(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  useEffect(() => {
+    if (autoOpen && configLoaded && config.enabled) handleGoogleClick();
+  }, [autoOpen, configLoaded, config.enabled]);
 
   return (
-    <>
+    <div className="space-y-2">
       <button
         type="button"
         onClick={handleGoogleClick}
-        disabled={busy}
-        className="w-full py-2.5 px-4 rounded-xl border border-[#E1E8ED] bg-white hover:bg-[#F7F9FB] text-[#10263A] font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+        disabled={busy || (configLoaded && !config.enabled)}
+        className="auth-google-button btn-interactive"
       >
-        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            fill="#EA4335"
-            d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c6.9 0 9.2-4.8 9.2-7.3 0-.5-.1-.9-.1-1.3H12z"
-          />
+        <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.09-1.92 3.27-4.75 3.27-8.1Z" />
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.65l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23Z" />
+          <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.15a11 11 0 0 0 0 9.9l3.69-2.84Z" />
+          <path fill="#EA4335" d="M12 4.36c1.62 0 3.06.56 4.21 1.65l3.15-3.15C17.45 1.09 14.97 0 12 0A11 11 0 0 0 2.15 7.05l3.69 2.84C6.71 7.29 9.14 4.36 12 4.36Z" />
         </svg>
-        <span>{t.auth?.googleBtn || 'Continue with Google'}</span>
+        <span>{busy ? '…' : label || t.auth?.googleBtn || 'Continue with Google'}</span>
       </button>
-
-      {showDevModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#E1E8ED] p-6 shadow-xl space-y-4">
-            <h3 className="text-lg font-bold text-[#10263A]">
-              {t.auth?.googleDevTitle || 'Google Sign-In'}
-            </h3>
-            <p className="text-xs text-[#64748B]">
-              {t.auth?.googleDevDesc || 'Enter your Google email and name to sign in and auto-create your profile.'}
-            </p>
-            <form onSubmit={handleDevSubmit} className="space-y-3">
-              <input
-                type="email"
-                required
-                placeholder="name@gmail.com"
-                value={googleEmail}
-                onChange={(e) => setGoogleEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Full Name"
-                value={googleName}
-                onChange={(e) => setGoogleName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] text-sm"
-              />
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowDevModal(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-[#E1E8ED] text-sm font-semibold text-[#64748B]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="flex-1 py-2.5 rounded-xl bg-[#087F83] text-white text-sm font-semibold disabled:opacity-60"
-                >
-                  {busy ? '...' : 'Continue'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {configLoaded && !config.enabled && (
+        <p className="auth-google-unavailable" role="status">
+          {t.auth?.googleUnavailable || 'Google sign-in is not configured.'}
+        </p>
       )}
-    </>
+    </div>
   );
 }

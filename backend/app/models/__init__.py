@@ -1,4 +1,12 @@
-from app.models.user import EmailOtpToken, EmailVerificationToken, PasswordResetToken, User, UserSession
+from app.models.user import (
+    EmailChangeToken,
+    EmailOtpToken,
+    EmailVerificationToken,
+    PasswordResetToken,
+    User,
+    UserAuthIdentity,
+    UserSession,
+)
 from app.models.case import CaseActivity, VerificationCase
 from app.models.document import Document, ExtractedCondition
 from app.models.comparison import Comparison, Finding
@@ -16,6 +24,8 @@ __all__ = [
     "PasswordResetToken",
     "EmailVerificationToken",
     "EmailOtpToken",
+    "EmailChangeToken",
+    "UserAuthIdentity",
     "VerificationCase",
     "CaseActivity",
     "Document",

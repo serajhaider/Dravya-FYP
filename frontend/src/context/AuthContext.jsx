@@ -54,12 +54,10 @@ export function AuthProvider({ children }) {
   };
 
   const register = async (payload) => {
-    const data = await apiRequest('/auth/register', {
+    return apiRequest('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    applyUserSession(data);
-    return data;
   };
 
   const verifyOtp = async (email, otpCode) => {
@@ -99,6 +97,39 @@ export function AuthProvider({ children }) {
     return updated;
   };
 
+  const requestEmailChange = async (payload) => {
+    return apiRequest('/auth/me/email-change', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  };
+
+  const confirmEmailChange = async (token) => {
+    const data = await apiRequest('/auth/me/email-change/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    applyUserSession(data);
+    return data.user;
+  };
+
+  const updateProfilePhoto = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const updated = await apiRequest('/auth/me/profile-photo', {
+      method: 'POST',
+      body: formData,
+    });
+    setUser(updated);
+    return updated;
+  };
+
+  const removeProfilePhoto = async () => {
+    const updated = await apiRequest('/auth/me/profile-photo', { method: 'DELETE' });
+    setUser(updated);
+    return updated;
+  };
+
   const logout = async () => {
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
@@ -135,6 +166,10 @@ export function AuthProvider({ children }) {
         resendOtp,
         googleLogin,
         updateProfile,
+        requestEmailChange,
+        confirmEmailChange,
+        updateProfilePhoto,
+        removeProfilePhoto,
         logout,
         refreshUser,
         setUser,

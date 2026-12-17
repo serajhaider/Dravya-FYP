@@ -1,24 +1,31 @@
-import os
+from io import BytesIO
+from types import SimpleNamespace
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, MagicMock, patch
 
 from fastapi.testclient import TestClient
 from fpdf import FPDF
+from PIL import Image
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base, get_db, get_dofe_db
+from app.core.config import Settings
+from app.core.rate_limit import rate_limiter
 from app.core.security import hash_password
 from app.main import create_app
 from app.models.user import User
 from app.services.ai_provider import AiCompletionResult
 from app.services.comparison_service import _evaluate_field
 from app.services.dofe_reference_service import _compute_freshness, _normalize_job_entry
+from app.services.email_service import EmailService
 
 
 @pytest.fixture()
 def test_ctx(tmp_path):
+    with rate_limiter._lock:
+        rate_limiter._hits.clear()
     db_file = tmp_path / "test_dravya.db"
     # Strip schema="dravya" on SQLite metadata tables for isolated unit/integration tests
     engine = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
@@ -44,9 +51,12 @@ def test_ctx(tmp_path):
     app.dependency_overrides[get_dofe_db] = override_db
 
     # Redirect private storage to tmp_path and skip live PostgreSQL schema check during SQLite tests
+    test_settings = SimpleNamespace(APP_ENV="development", SMTP_HOST="", GOOGLE_CLIENT_ID="")
     with patch("app.core.config.Settings.storage_path", new=tmp_path / "storage"), patch(
         "app.main.ensure_app_schema", return_value=None
-    ), patch("app.services.document_extraction_service.SessionLocal", TestingSessionLocal):
+    ), patch("app.services.document_extraction_service.SessionLocal", TestingSessionLocal), patch(
+        "app.services.auth_service.get_settings", return_value=test_settings
+    ), patch("app.api.v1.auth.get_settings", return_value=test_settings):
         with TestClient(app) as client:
             yield client, TestingSessionLocal
 
@@ -70,8 +80,16 @@ def _register_and_headers(client: TestClient, email: str, full_name: str = "Test
         json={"full_name": full_name, "email": email, "password": "Password123!", "preferred_language": "en"},
     )
     assert res.status_code == 201, res.text
-    token = res.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, res.json()["user"]
+    assert res.json()["access_token"] is None
+    otp = res.json()["dev_otp_preview"]
+    assert otp
+    verified = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": email, "otp_code": otp},
+    )
+    assert verified.status_code == 200, verified.text
+    token = verified.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}, verified.json()["user"]
 
 
 def test_auth_and_role_permissions(test_ctx):
@@ -378,33 +396,47 @@ def test_otp_google_and_profile_fields(test_ctx):
     )
     assert bad.status_code == 400
 
+    # Resend invalidates the first OTP and returns a fresh development code.
+    resend = client.post("/api/v1/auth/resend-otp", json={"email": "sita.gurung@gmail.com"})
+    assert resend.status_code == 200
+    replacement_otp = resend.json()["dev_otp_preview"]
+    assert replacement_otp and len(replacement_otp) == 6
+    expired = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "sita.gurung@gmail.com", "otp_code": otp},
+    )
+    assert expired.status_code == 400
+
     # Correct OTP verifies email
     ok = client.post(
         "/api/v1/auth/verify-otp",
-        json={"email": "sita.gurung@gmail.com", "otp_code": otp},
+        json={"email": "sita.gurung@gmail.com", "otp_code": replacement_otp},
     )
     assert ok.status_code == 200
     assert ok.json()["user"]["email_verified_at"] is not None
 
-    # Resend OTP works
-    resend = client.post("/api/v1/auth/resend-otp", json={"email": "sita.gurung@gmail.com"})
-    assert resend.status_code == 200
-    assert len(resend.json()["dev_otp_preview"]) == 6
+    # Verified accounts cannot request another OTP.
+    assert client.post("/api/v1/auth/resend-otp", json={"email": "sita.gurung@gmail.com"}).status_code == 400
 
-    # Google login auto-creates profile in development mode
-    g = client.post(
-        "/api/v1/auth/google",
-        json={
-            "email": "ram.thapa@gmail.com",
-            "full_name": "Ram Thapa",
-            "avatar_url": "https://example.com/avatar.png",
-        },
-    )
+    # Google login verifies a Google identity token and auto-creates a passwordless user.
+    google_claims = {
+        "subject": "google-sub-ram-1",
+        "email": "ram.thapa@gmail.com",
+        "full_name": "Ram Thapa",
+        "avatar_url": "https://example.com/avatar.png",
+    }
+    with patch(
+        "app.services.auth_service.AuthService.verify_google_id_token",
+        return_value=google_claims,
+    ):
+        g = client.post("/api/v1/auth/google", json={"id_token": "x" * 40})
     assert g.status_code == 200
     g_data = g.json()
     assert g_data["is_new_user"] is True
     assert g_data["user"]["auth_provider"] == "google"
     assert g_data["user"]["email_verified_at"] is not None
+    assert g_data["user"]["has_password"] is False
+    assert g_data["user"]["has_google_identity"] is True
 
     # Extended profile update works
     headers = {"Authorization": f"Bearer {g_data['access_token']}"}
@@ -434,3 +466,247 @@ def test_otp_google_and_profile_fields(test_ctx):
     assert pub_personal.status_code == 200
     assert pub_personal.json()["requires_login"] is True
     assert "sign in and upload your documents" in pub_personal.json()["content"].lower()
+
+
+def test_unverified_email_cannot_login_or_use_protected_routes(test_ctx):
+    client, _ = test_ctx
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Unverified Worker", "email": "pending@example.com", "password": "Password123!"},
+    )
+    assert registration.status_code == 201
+    assert registration.json()["access_token"] is None
+    assert client.post(
+        "/api/v1/auth/login",
+        json={"email": "pending@example.com", "password": "Password123!"},
+    ).status_code == 403
+    assert client.get("/api/v1/cases").status_code == 401
+
+
+def test_otp_attempt_limit_blocks_further_guesses(test_ctx):
+    client, _ = test_ctx
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "OTP User", "email": "otp-limit@example.com", "password": "Password123!"},
+    )
+    assert registration.status_code == 201
+    for _ in range(5):
+        response = client.post(
+            "/api/v1/auth/verify-otp",
+            json={"email": "otp-limit@example.com", "otp_code": "000000"},
+        )
+        assert response.status_code == 400
+    blocked = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "otp-limit@example.com", "otp_code": "000000"},
+    )
+    assert blocked.status_code == 429
+
+
+def test_google_identity_linking_and_duplicate_prevention(test_ctx):
+    client, SessionLocal = test_ctx
+    headers, user = _register_and_headers(client, "linked@example.com")
+    claims = {
+        "subject": "google-sub-linked-1",
+        "email": "linked@example.com",
+        "full_name": "Linked User",
+        "avatar_url": "https://example.com/google.png",
+    }
+    token_payload = {"id_token": "g" * 40}
+
+    with patch("app.services.auth_service.AuthService.verify_google_id_token", return_value=claims):
+        conflict = client.post("/api/v1/auth/google", json=token_payload)
+        assert conflict.status_code == 409
+
+        mismatched_identity = {**claims, "email": "different@example.com"}
+        with patch(
+            "app.services.auth_service.AuthService.verify_google_id_token",
+            return_value=mismatched_identity,
+        ):
+            mismatch = client.post("/api/v1/auth/google/link", headers=headers, json=token_payload)
+        assert mismatch.status_code == 409
+
+        linked = client.post("/api/v1/auth/google/link", headers=headers, json=token_payload)
+        assert linked.status_code == 200
+        assert linked.json()["has_google_identity"] is True
+
+        google_login = client.post("/api/v1/auth/google", json=token_payload)
+        assert google_login.status_code == 200
+        assert google_login.json()["user"]["id"] == user["id"]
+
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter(User.email == "linked@example.com").count() == 1
+    finally:
+        db.close()
+
+    assert client.post("/api/v1/auth/google/link", json=token_payload).status_code == 401
+
+
+def test_profile_photo_private_upload_and_removal(test_ctx):
+    client, _ = test_ctx
+    headers, _ = _register_and_headers(client, "photo@example.com")
+    assert client.get("/api/v1/auth/me/profile-photo", headers=headers).status_code == 404
+
+    image_buffer = BytesIO()
+    Image.new("RGB", (24, 24), color=(12, 127, 131)).save(image_buffer, format="JPEG")
+    image_bytes = image_buffer.getvalue()
+    upload = client.post(
+        "/api/v1/auth/me/profile-photo",
+        headers=headers,
+        files={"file": ("profile.jpg", image_bytes, "image/jpeg")},
+    )
+    assert upload.status_code == 200, upload.text
+    assert upload.json()["has_profile_photo"] is True
+    downloaded = client.get("/api/v1/auth/me/profile-photo", headers=headers)
+    assert downloaded.status_code == 200
+    assert downloaded.headers["content-type"] == "image/jpeg"
+    assert downloaded.content.startswith(b"\xff\xd8\xff")
+
+    bad_upload = client.post(
+        "/api/v1/auth/me/profile-photo",
+        headers=headers,
+        files={"file": ("profile.jpg", b"not an image", "image/jpeg")},
+    )
+    assert bad_upload.status_code == 400
+    assert client.get("/api/v1/auth/me/profile-photo").status_code == 401
+
+    removed = client.delete("/api/v1/auth/me/profile-photo", headers=headers)
+    assert removed.status_code == 200
+    assert removed.json()["has_profile_photo"] is False
+    assert client.get("/api/v1/auth/me/profile-photo", headers=headers).status_code == 404
+
+
+def test_password_reset_email_change_and_session_revocation(test_ctx):
+    client, _ = test_ctx
+    headers, _ = _register_and_headers(client, "security@example.com")
+
+    reset_requested = client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "security@example.com"},
+    )
+    assert reset_requested.status_code == 200
+    reset_token = reset_requested.json()["dev_reset_token"]
+    assert reset_token
+    reset = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": reset_token, "new_password": "NewPassword456!"},
+    )
+    assert reset.status_code == 200
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "security@example.com", "password": "NewPassword456!"},
+    )
+    assert login.status_code == 200
+    new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    updated_profile = client.patch(
+        "/api/v1/auth/me",
+        headers=new_headers,
+        json={"full_name": "Updated Worker", "district": "Kaski", "preferred_language": "ne"},
+    )
+    assert updated_profile.status_code == 200
+    assert updated_profile.json()["full_name"] == "Updated Worker"
+    assert updated_profile.json()["district"] == "Kaski"
+
+    email_change = client.post(
+        "/api/v1/auth/me/email-change",
+        headers=new_headers,
+        json={"new_email": "updated@example.com", "current_password": "NewPassword456!"},
+    )
+    assert email_change.status_code == 200
+    confirmation_token = email_change.json()["dev_confirmation_token"]
+    assert confirmation_token
+    confirmed = client.post(
+        "/api/v1/auth/me/email-change/confirm",
+        headers=new_headers,
+        json={"token": confirmation_token},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["user"]["email"] == "updated@example.com"
+    assert client.get("/api/v1/auth/me", headers=new_headers).status_code == 401
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {confirmed.json()['access_token']}"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/auth/login",
+        json={"email": "updated@example.com", "password": "NewPassword456!"},
+    ).status_code == 200
+
+
+def test_google_token_verification_checks_audience_and_verified_email(test_ctx):
+    from app.services.auth_service import AuthService
+
+    claims = {
+        "sub": "verified-google-subject",
+        "email": "google@example.com",
+        "email_verified": True,
+        "name": "Google User",
+        "picture": "https://example.com/avatar.jpg",
+    }
+    with patch(
+        "app.services.auth_service.get_settings",
+        return_value=SimpleNamespace(GOOGLE_CLIENT_ID="web-client-id"),
+    ), patch(
+        "google.oauth2.id_token.verify_oauth2_token",
+        return_value=claims,
+    ) as verify_token:
+        identity = AuthService.verify_google_id_token("signed-token-value")
+    verify_token.assert_called_once_with("signed-token-value", ANY, audience="web-client-id")
+    assert identity["subject"] == claims["sub"]
+    assert identity["email"] == claims["email"]
+
+    claims["email_verified"] = False
+    with patch(
+        "app.services.auth_service.get_settings",
+        return_value=SimpleNamespace(GOOGLE_CLIENT_ID="web-client-id"),
+    ), patch("google.oauth2.id_token.verify_oauth2_token", return_value=claims):
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc_info:
+            AuthService.verify_google_id_token("signed-token-value")
+    assert exc_info.value.status_code == 401
+
+
+def test_smtp_otp_delivery_uses_configured_transport(test_ctx):
+    smtp = MagicMock()
+    smtp.__enter__.return_value = smtp
+    mail_settings = SimpleNamespace(
+        SMTP_HOST="smtp.example.test",
+        SMTP_PORT=587,
+        SMTP_USER="mailer",
+        SMTP_PASSWORD="test-only",
+        SMTP_FROM="noreply@example.test",
+        SMTP_USE_SSL=False,
+        SMTP_USE_STARTTLS=True,
+    )
+    with patch("app.services.email_service.get_settings", return_value=mail_settings), patch(
+        "app.services.email_service.smtplib.SMTP",
+        return_value=smtp,
+    ) as smtp_client:
+        EmailService.send_otp("person@example.test", "Test User", "123456")
+
+    smtp_client.assert_called_once_with("smtp.example.test", 587, timeout=15)
+    smtp.starttls.assert_called_once()
+    smtp.login.assert_called_once_with("mailer", "test-only")
+    assert "123456" in smtp.send_message.call_args.args[0].get_content()
+
+
+def test_production_settings_reject_placeholder_secrets():
+    with pytest.raises(ValueError):
+        Settings(
+            _env_file=None,
+            APP_ENV="production",
+            APP_DEBUG=False,
+            SECRET_KEY="change-this-to-a-long-random-secret-key-at-least-32-chars",
+        )
+    production = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        APP_DEBUG=False,
+        SECRET_KEY="a" * 48,
+    )
+    assert production.APP_ENV == "production"

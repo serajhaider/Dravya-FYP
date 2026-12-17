@@ -36,7 +36,7 @@ export function OtpVerificationForm({ initialEmail = '', initialDevOtp = null })
     setBusy(true);
     try {
       await verifyOtp(email.trim().toLowerCase(), cleaned);
-      navigate(safeNext || '/settings?welcome=1');
+      navigate(safeNext || '/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {

@@ -49,12 +49,20 @@ Dravya is an independent decision-support web platform built with **React + Java
 Copy-Item backend\.env.example backend\.env
 ```
 
-Edit `backend\.env` and set your PostgreSQL credentials (pointing to your existing DOFE database) and optional Gemini API key:
+Edit `backend\.env` and set your PostgreSQL credentials (pointing to your existing DOFE database), SMTP settings, Google OAuth client ID, and optional Gemini API key:
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/YOUR_DATABASE_NAME
 GEMINI_API_KEY=your_gemini_api_key_here
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_sender@gmail.com
+SMTP_PASSWORD=your_email_app_password
+SMTP_FROM=Dravya <your_sender@gmail.com>
+GOOGLE_CLIENT_ID=your-web-oauth-client-id.apps.googleusercontent.com
 ```
+
+For Google sign-in, create an OAuth **Web application** client in Google Cloud Console and add `http://localhost:5173` (plus your deployed frontend origin) to its Authorized JavaScript origins. Keep the client ID in the backend `.env`; do not add a Google client secret to frontend code. For Gmail SMTP, use an app password and keep STARTTLS enabled. Set a unique `SECRET_KEY` and `APP_DEBUG=false` when `APP_ENV=production`.
 
 ### 2. Run Migrations (Creates `dravya` Schema Only — Preserves `public.dofe_*`)
 
@@ -62,6 +70,8 @@ GEMINI_API_KEY=your_gemini_api_key_here
 cd backend
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
+
+The authentication migration adds Google identity and email-change records, private profile-photo metadata, and allows `password_hash` to be null for Google-only accounts. It uses the existing `dravya.users`, `user_sessions`, and OTP tables; it does not modify `public.dofe_*`. Review the migration and take a database backup before applying it.
 
 Optional safe development seed (creates `worker@dravya.local` / `WorkerPass123!` and `admin@dravya.local` / `AdminPass123!`):
 

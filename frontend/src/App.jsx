@@ -55,8 +55,12 @@ function DofeSearchRedirect() {
 
 function RequireAuth({ children, adminOnly = false }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <div className="p-8 text-center text-[#64748B]">Loading...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
   if (user.auth_provider === 'email' && !user.email_verified_at && user.role !== 'admin') {
     return <Navigate to="/verify-otp" state={{ email: user.email }} replace />;
   }
