@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { apiRequest, getStoredToken, setStoredToken } from '../api/client';
+import { apiRequest } from '../api/client';
 import { useI18n } from './I18nContext';
 
 const AuthContext = createContext(null);
@@ -9,39 +9,49 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const { setLang } = useI18n();
 
-  const applyUserSession = (data) => {
-    if (data?.access_token) setStoredToken(data.access_token);
-    if (data?.user) {
-      setUser(data.user);
-      if (data.user.preferred_language === 'ne' || data.user.preferred_language === 'en') {
-        setLang(data.user.preferred_language);
-      }
+  const applyUser = (nextUser) => {
+    setUser(nextUser);
+    if (nextUser?.preferred_language === 'ne' || nextUser?.preferred_language === 'en') {
+      setLang(nextUser.preferred_language);
     }
   };
 
-  const refreshUser = async () => {
-    const token = getStoredToken();
-    if (!token) {
-      setUser(null);
-      setLoading(false);
-      return;
+  const rememberPendingEmail = (email) => {
+    sessionStorage.setItem('dravya_pending_email', email);
+    sessionStorage.setItem('dravya_otp_resend_at', String(Date.now() + 60 * 1000));
+    sessionStorage.setItem('dravya_otp_expires_at', String(Date.now() + 10 * 60 * 1000));
+  };
+
+  const requireCurrentSession = async () => {
+    const currentUser = await refreshUser();
+    if (!currentUser) {
+      throw new Error('Your sign-in could not be restored. Please try again.');
     }
+    return currentUser;
+  };
+
+  const refreshUser = async () => {
     try {
       const me = await apiRequest('/auth/me');
-      setUser(me);
-      if (me?.preferred_language === 'ne' || me?.preferred_language === 'en') {
-        setLang(me.preferred_language);
-      }
-    } catch {
-      setStoredToken(null);
-      setUser(null);
+      applyUser(me);
+      return me;
+    } catch (error) {
+      applyUser(null);
+      if (error.status !== 401) throw error;
+      return null;
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    refreshUser();
+    let active = true;
+    refreshUser().catch(() => {
+      if (active) applyUser(null);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (email, password) => {
@@ -49,31 +59,47 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    applyUserSession(data);
-    return data.user;
+    if (data.otp_required) {
+      applyUser(null);
+      rememberPendingEmail(data.user.email);
+      return data;
+    }
+    return requireCurrentSession();
   };
 
   const register = async (payload) => {
-    return apiRequest('/auth/register', {
+    const data = await apiRequest('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    applyUser(null);
+    rememberPendingEmail(data.user.email);
+    return data;
   };
 
   const verifyOtp = async (email, otpCode) => {
-    const data = await apiRequest('/auth/verify-otp', {
+    await apiRequest('/auth/verify-otp', {
       method: 'POST',
       body: JSON.stringify({ email, otp_code: otpCode }),
     });
-    applyUserSession(data);
-    return data.user;
+    sessionStorage.removeItem('dravya_pending_email');
+    sessionStorage.removeItem('dravya_otp_resend_at');
+    sessionStorage.removeItem('dravya_otp_expires_at');
+    return requireCurrentSession();
   };
 
   const resendOtp = async (email) => {
-    return apiRequest('/auth/resend-otp', {
+    const data = await apiRequest('/auth/resend-otp', {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
+    sessionStorage.setItem('dravya_pending_email', email);
+    sessionStorage.setItem(
+      'dravya_otp_resend_at',
+      String(Date.now() + (data.resend_after_seconds || 60) * 1000),
+    );
+    sessionStorage.setItem('dravya_otp_expires_at', String(Date.now() + 10 * 60 * 1000));
+    return data;
   };
 
   const googleLogin = async (payload) => {
@@ -81,7 +107,12 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    applyUserSession(data);
+    if (data.otp_required) {
+      applyUser(null);
+      rememberPendingEmail(data.user.email);
+      return data;
+    }
+    await requireCurrentSession();
     return data;
   };
 
@@ -105,12 +136,11 @@ export function AuthProvider({ children }) {
   };
 
   const confirmEmailChange = async (token) => {
-    const data = await apiRequest('/auth/me/email-change/confirm', {
+    await apiRequest('/auth/me/email-change/confirm', {
       method: 'POST',
       body: JSON.stringify({ token }),
     });
-    applyUserSession(data);
-    return data.user;
+    return refreshUser();
   };
 
   const updateProfilePhoto = async (file) => {
@@ -131,13 +161,11 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore network error on logout
-    }
-    setStoredToken(null);
-    setUser(null);
+    await apiRequest('/auth/logout', { method: 'POST' });
+    sessionStorage.removeItem('dravya_pending_email');
+    sessionStorage.removeItem('dravya_otp_resend_at');
+    sessionStorage.removeItem('dravya_otp_expires_at');
+    applyUser(null);
   };
 
   const updateLanguagePreference = async (nextLang) => {

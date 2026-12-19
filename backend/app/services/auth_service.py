@@ -28,16 +28,29 @@ from app.services.audit_service import AuditLogService
 from app.services.email_service import EmailService
 
 
-def _issue_and_send_otp(db: Session, user: User) -> Optional[str]:
-    settings = get_settings()
+def _issue_and_send_otp(db: Session, user: User) -> None:
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     now = datetime.now(timezone.utc)
-    if settings.SMTP_HOST:
-        EmailService.send_otp(user.email, user.full_name, otp_code)
-    elif settings.APP_ENV != "development":
-        EmailService.send_otp(user.email, user.full_name, otp_code)
+    db.query(User).filter(User.id == user.id).with_for_update().one()
+    latest = (
+        db.query(EmailOtpToken)
+        .filter(EmailOtpToken.user_id == user.id)
+        .order_by(EmailOtpToken.created_at.desc())
+        .with_for_update()
+        .first()
+    )
+    if latest:
+        created_at = latest.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if (now - created_at).total_seconds() < 60:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Please wait before requesting another verification code.",
+            )
 
-    # Invalidate prior unused OTPs for this user
+    EmailService.send_otp(user.email, user.full_name, otp_code, user.preferred_language)
+
     db.query(EmailOtpToken).filter(
         EmailOtpToken.user_id == user.id,
         EmailOtpToken.used_at.is_(None),
@@ -51,7 +64,23 @@ def _issue_and_send_otp(db: Session, user: User) -> Optional[str]:
         )
     )
     db.flush()
-    return otp_code if settings.APP_ENV == "development" and not settings.SMTP_HOST else None
+
+
+def _ensure_pending_otp(db: Session, user: User) -> None:
+    now = datetime.now(timezone.utc)
+    latest = (
+        db.query(EmailOtpToken)
+        .filter(EmailOtpToken.user_id == user.id, EmailOtpToken.used_at.is_(None))
+        .order_by(EmailOtpToken.created_at.desc())
+        .first()
+    )
+    if latest:
+        expires_at = latest.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at > now and latest.attempt_count < 5:
+            return
+    _issue_and_send_otp(db, user)
 
 
 class AuthService:
@@ -91,16 +120,20 @@ class AuthService:
                 detail="An account with this email address already exists.",
             ) from exc
 
+        AuditLogService.record(
+            db,
+            action="user.registered",
+            target_type="user",
+            target_id=str(user.id),
+            actor_user_id=user.id,
+            ip_address=ip_address,
+        )
         try:
-            dev_otp = _issue_and_send_otp(db, user)
-            AuditLogService.record(
-                db,
-                action="user.registered",
-                target_type="user",
-                target_id=str(user.id),
-                actor_user_id=user.id,
-                ip_address=ip_address,
-            )
+            _issue_and_send_otp(db, user)
+        except HTTPException:
+            db.commit()
+            raise
+        try:
             db.commit()
         except Exception:
             db.rollback()
@@ -108,11 +141,8 @@ class AuthService:
         db.refresh(user)
 
         return {
-            "access_token": None,
-            "token_type": "bearer",
             "user": user,
             "otp_required": True,
-            "dev_otp_preview": dev_otp,
         }
 
     @staticmethod
@@ -135,11 +165,10 @@ class AuthService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your account has been deactivated. Please contact support.",
             )
-        if user.role != "admin" and user.auth_provider == "email" and not user.email_verified_at:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Email not verified. Request a verification code to continue.",
-            )
+        if user.role != "admin" and not user.email_verified_at:
+            _ensure_pending_otp(db, user)
+            db.commit()
+            return {"user": user, "otp_required": True}
 
         session_row = UserSession(
             user_id=user.id,
@@ -167,7 +196,7 @@ class AuthService:
     def create_password_reset(db: Session, email: str) -> Optional[str]:
         normalized_email = email.strip().lower()
         user = UserRepository.get_by_email(db, normalized_email)
-        if not user or not user.email_verified_at:
+        if not user or not user.email_verified_at or not user.password_hash:
             return None
 
         raw_token = generate_secure_token(24)
@@ -183,10 +212,6 @@ class AuthService:
                 expires_at=now + timedelta(minutes=45),
             )
         )
-        settings = get_settings()
-        if settings.APP_ENV == "development" and not settings.SMTP_HOST:
-            db.commit()
-            return raw_token
         EmailService.send_password_reset(user.email, raw_token)
         db.commit()
         return None
@@ -207,6 +232,11 @@ class AuthService:
         user = db.get(User, token_row.user_id)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        if not user.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This account does not use a password. Sign in with Google.",
+            )
 
         user.password_hash = hash_password(new_password)
         user.auth_provider = "email"
@@ -258,16 +288,17 @@ class AuthService:
     ) -> dict:
         normalized_email = email.strip().lower()
         user = UserRepository.get_by_email(db, normalized_email)
-        if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-
-        otp_row = (
-            db.query(EmailOtpToken)
-            .filter(EmailOtpToken.user_id == user.id, EmailOtpToken.used_at.is_(None))
-            .order_by(EmailOtpToken.created_at.desc())
-            .with_for_update()
-            .first()
-        )
+        if not user or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The verification code is invalid or expired.")
+        if user.email_verified_at:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This email is already verified. Sign in with your password.",
+            )
+        otp_row = db.query(EmailOtpToken).filter(
+            EmailOtpToken.user_id == user.id,
+            EmailOtpToken.used_at.is_(None),
+        ).order_by(EmailOtpToken.created_at.desc()).with_for_update().first()
         now = datetime.now(timezone.utc)
         if not otp_row or otp_row.expires_at.replace(tzinfo=timezone.utc) < now:
             raise HTTPException(
@@ -310,13 +341,13 @@ class AuthService:
     def resend_otp(db: Session, email: str) -> dict:
         normalized_email = email.strip().lower()
         user = db.query(User).filter(User.email == normalized_email).first()
-        if not user:
+        if not user or not user.is_active:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
         if user.email_verified_at:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This email is already verified.")
-        dev_otp = _issue_and_send_otp(db, user)
+        _issue_and_send_otp(db, user)
         db.commit()
-        return {"message": "A new 6-digit verification OTP has been sent.", "dev_otp_preview": dev_otp}
+        return {"message": "A new verification code was accepted for delivery.", "resend_after_seconds": 60}
 
     @staticmethod
     def verify_google_id_token(id_token: str) -> dict:
@@ -344,12 +375,22 @@ class AuthService:
 
         subject = info.get("sub")
         raw_email = info.get("email")
+        audience = info.get("aud")
+        issuer = info.get("iss")
+        expires_at = info.get("exp")
+        try:
+            token_expiry = int(expires_at)
+        except (TypeError, ValueError):
+            token_expiry = 0
         if (
             not isinstance(subject, str)
             or not subject
             or not isinstance(raw_email, str)
             or not raw_email.strip()
             or info.get("email_verified") is not True
+            or audience != settings.GOOGLE_CLIENT_ID
+            or issuer not in ("accounts.google.com", "https://accounts.google.com")
+            or token_expiry <= int(datetime.now(timezone.utc).timestamp())
         ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -358,11 +399,15 @@ class AuthService:
         email = raw_email.strip().lower()
         name = info.get("name")
         picture = info.get("picture")
+        hosted_domain = info.get("hd")
+        email_domain = email.rpartition("@")[2]
         return {
             "subject": subject,
             "email": email,
             "full_name": name.strip() if isinstance(name, str) and name.strip() else email.split("@")[0],
             "avatar_url": picture if isinstance(picture, str) and picture.startswith("https://") else None,
+            "google_email_verified": email_domain == "gmail.com"
+            or (isinstance(hosted_domain, str) and hosted_domain.lower() == email_domain),
         }
 
     @staticmethod
@@ -393,10 +438,22 @@ class AuthService:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is unavailable.")
             identity.provider_email = identity_data["email"]
         else:
-            if UserRepository.get_by_email(db, identity_data["email"]):
+            existing_user = UserRepository.get_by_email(db, identity_data["email"])
+            if existing_user:
+                if existing_user and existing_user.auth_provider == "google" and not UserRepository.get_user_google_identity(
+                    db, existing_user.id
+                ):
+                    detail = (
+                        "This older Google account has no saved provider identity. "
+                        "Contact support for safe account recovery; no accounts were merged."
+                    )
+                else:
+                    detail = (
+                        "An account already uses this email. Sign in to that account and link Google from Settings."
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="An account already uses this email. Sign in to that account and link Google from Settings.",
+                    detail=detail,
                 )
             is_new = True
             user = User(
@@ -406,7 +463,9 @@ class AuthService:
                 role="worker",
                 auth_provider="google",
                 avatar_url=identity_data["avatar_url"],
-                email_verified_at=datetime.now(timezone.utc),
+                email_verified_at=(
+                    datetime.now(timezone.utc) if identity_data.get("google_email_verified") else None
+                ),
             )
             try:
                 db.add(user)
@@ -425,6 +484,22 @@ class AuthService:
                     provider_email=identity_data["email"],
                 )
             )
+
+        if not user.email_verified_at:
+            try:
+                db.commit()
+                _ensure_pending_otp(db, user)
+                db.commit()
+            except HTTPException:
+                db.rollback()
+                raise
+            except IntegrityError as exc:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A Google identity or email account already exists.",
+                ) from exc
+            return {"user": user, "is_new_user": is_new, "otp_required": True}
 
         token = AuthService._create_session(db, user, user_agent, ip_address)
         AuditLogService.record(
@@ -516,17 +591,6 @@ class AuthService:
                 expires_at=now + timedelta(minutes=30),
             )
         )
-        settings = get_settings()
-        if settings.APP_ENV == "development" and not settings.SMTP_HOST:
-            try:
-                db.commit()
-            except IntegrityError as exc:
-                db.rollback()
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="This email is already in use.",
-                ) from exc
-            return raw_token
         try:
             EmailService.send_email_change(normalized_email, raw_token)
             db.commit()

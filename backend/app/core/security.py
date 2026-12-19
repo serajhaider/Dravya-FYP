@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets
+import time
 from typing import Any, Optional
 
 import bcrypt
@@ -15,6 +16,8 @@ from app.core.database import get_db
 
 settings = get_settings()
 bearer_scheme = HTTPBearer(auto_error=False)
+SESSION_COOKIE_NAME = "dravya_session"
+CSRF_COOKIE_NAME = "dravya_csrf"
 
 
 def hash_password(password: str) -> str:
@@ -35,6 +38,30 @@ def hash_token(raw_token: str) -> str:
 
 def hash_otp(otp_code: str) -> str:
     return hmac.new(settings.SECRET_KEY.encode("utf-8"), otp_code.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def create_csrf_token() -> str:
+    issued_at = str(int(time.time()))
+    nonce = secrets.token_urlsafe(32)
+    message = f"{issued_at}.{nonce}"
+    signature = hmac.new(settings.SECRET_KEY.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{message}.{signature}"
+
+
+def verify_csrf_token(token: str) -> bool:
+    try:
+        issued_at, nonce, signature = token.split(".", 2)
+        timestamp = int(issued_at)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+    now = int(time.time())
+    if timestamp > now + 60 or now - timestamp > 12 * 60 * 60 or not nonce:
+        return False
+
+    message = f"{issued_at}.{nonce}"
+    expected = hmac.new(settings.SECRET_KEY.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, expected)
 
 
 def generate_secure_token(nbytes: int = 32) -> str:
@@ -80,12 +107,9 @@ def get_current_user(
 ):
     from app.models.user import User, UserSession
 
-    token = None
-    if credentials and credentials.scheme.lower() == "bearer":
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token and credentials and credentials.scheme.lower() == "bearer":
         token = credentials.credentials
-    elif request.query_params.get("token"):
-        # Used only for authorized short-lived preview/download links when Authorization header isn't attached by browser
-        token = request.query_params.get("token")
 
     if not token:
         raise HTTPException(
@@ -102,18 +126,23 @@ def get_current_user(
     user = db.get(User, int(user_id))
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or not found")
-    if user.role != "admin" and user.auth_provider == "email" and not user.email_verified_at:
+    if user.role != "admin" and not user.email_verified_at:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verify your email to access your account.")
 
     sid = payload.get("sid")
-    if sid:
-        session_row = db.query(UserSession).filter(
-            UserSession.id == int(sid),
-            UserSession.user_id == user.id,
-            UserSession.revoked_at.is_(None),
-        ).first()
-        if not session_row:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked")
+    if not sid:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session is invalid.")
+    try:
+        session_id = int(sid)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session is invalid.")
+    session_row = db.query(UserSession).filter(
+        UserSession.id == session_id,
+        UserSession.user_id == user.id,
+        UserSession.revoked_at.is_(None),
+    ).first()
+    if not session_row:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked")
 
     return user
 
@@ -123,7 +152,7 @@ def get_optional_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
-    if not credentials and not request.query_params.get("token"):
+    if not credentials and not request.cookies.get(SESSION_COOKIE_NAME):
         return None
     try:
         return get_current_user(request=request, credentials=credentials, db=db)

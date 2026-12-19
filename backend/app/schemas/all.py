@@ -30,7 +30,7 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=150)
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
-    preferred_language: str = "en"
+    preferred_language: Literal["en", "ne"] = "en"
 
 
 class LoginRequest(BaseModel):

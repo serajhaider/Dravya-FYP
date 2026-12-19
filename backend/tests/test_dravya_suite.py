@@ -1,4 +1,7 @@
 from io import BytesIO
+from datetime import datetime, timedelta, timezone
+import time
+import os
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
@@ -15,7 +18,7 @@ from app.core.config import Settings
 from app.core.rate_limit import rate_limiter
 from app.core.security import hash_password
 from app.main import create_app
-from app.models.user import User
+from app.models.user import EmailOtpToken, User
 from app.services.ai_provider import AiCompletionResult
 from app.services.comparison_service import _evaluate_field
 from app.services.dofe_reference_service import _compute_freshness, _normalize_job_entry
@@ -50,14 +53,38 @@ def test_ctx(tmp_path):
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_dofe_db] = override_db
 
+    outbox = []
+    app.state.test_mail_outbox = outbox
+
+    def capture_otp(recipient, name, code, language="en"):
+        outbox.append({"kind": "otp", "recipient": recipient, "token": code})
+
+    def capture_reset(recipient, token):
+        outbox.append({"kind": "reset", "recipient": recipient, "token": token})
+
+    def capture_email_change(recipient, token):
+        outbox.append({"kind": "email-change", "recipient": recipient, "token": token})
+
     # Redirect private storage to tmp_path and skip live PostgreSQL schema check during SQLite tests
-    test_settings = SimpleNamespace(APP_ENV="development", SMTP_HOST="", GOOGLE_CLIENT_ID="")
+    test_settings = SimpleNamespace(
+        APP_ENV="test",
+        SMTP_HOST="smtp.test",
+        GOOGLE_CLIENT_ID="test-web-client",
+        ACCESS_TOKEN_EXPIRE_MINUTES=1440,
+    )
     with patch("app.core.config.Settings.storage_path", new=tmp_path / "storage"), patch(
         "app.main.ensure_app_schema", return_value=None
     ), patch("app.services.document_extraction_service.SessionLocal", TestingSessionLocal), patch(
         "app.services.auth_service.get_settings", return_value=test_settings
-    ), patch("app.api.v1.auth.get_settings", return_value=test_settings):
+    ), patch("app.api.v1.auth.get_settings", return_value=test_settings), patch(
+        "app.services.auth_service.EmailService"
+    ) as test_mail:
+        test_mail.send_otp.side_effect = capture_otp
+        test_mail.send_password_reset.side_effect = capture_reset
+        test_mail.send_email_change.side_effect = capture_email_change
         with TestClient(app) as client:
+            csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+            client.headers["X-CSRF-Token"] = csrf
             yield client, TestingSessionLocal
 
     for tbl in Base.metadata.tables.values():
@@ -74,28 +101,59 @@ def _make_pdf_bytes(lines: list[str]) -> bytes:
     return bytes(out) if isinstance(out, (bytes, bytearray)) else str(out).encode("latin-1")
 
 
+def _session_headers(client: TestClient, response):
+    session_cookie = response.cookies.get("dravya_session")
+    csrf_cookie = client.cookies.get("dravya_csrf")
+    assert session_cookie and csrf_cookie
+    return {
+        "Cookie": f"dravya_session={session_cookie}; dravya_csrf={csrf_cookie}",
+        "X-CSRF-Token": csrf_cookie,
+    }
+
+
+def _last_mail_token(client: TestClient, kind: str, recipient: str) -> str:
+    messages = [
+        item
+        for item in client.app.state.test_mail_outbox
+        if item["kind"] == kind and item["recipient"] == recipient
+    ]
+    assert messages, f"No {kind} message was sent to {recipient}"
+    return messages[-1]["token"]
+
+
 def _register_and_headers(client: TestClient, email: str, full_name: str = "Test Worker"):
     res = client.post(
         "/api/v1/auth/register",
         json={"full_name": full_name, "email": email, "password": "Password123!", "preferred_language": "en"},
     )
     assert res.status_code == 201, res.text
-    assert res.json()["access_token"] is None
-    otp = res.json()["dev_otp_preview"]
-    assert otp
+    assert res.json()["otp_required"] is True
+    assert "access_token" not in res.json()
+    assert "dev_otp_preview" not in res.json()
+    otp = _last_mail_token(client, "otp", email)
     verified = client.post(
         "/api/v1/auth/verify-otp",
         json={"email": email, "otp_code": otp},
     )
     assert verified.status_code == 200, verified.text
-    token = verified.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, verified.json()["user"]
+    assert "access_token" not in verified.json()
+    assert "dravya_session" in verified.headers["set-cookie"]
+    return _session_headers(client, verified), verified.json()["user"]
 
 
 def test_auth_and_role_permissions(test_ctx):
     client, SessionLocal = test_ctx
     headers, user = _register_and_headers(client, "worker1@example.com")
     assert user["role"] == "worker"
+    password_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "worker1@example.com", "password": "Password123!"},
+    )
+    assert password_login.status_code == 200
+    assert "access_token" not in password_login.json()
+    assert "dravya_session" in password_login.headers["set-cookie"]
+    assert "httponly" in password_login.headers["set-cookie"].lower()
+    assert "samesite=lax" in password_login.headers["set-cookie"].lower()
 
     # Duplicate email rejected
     dup = client.post(
@@ -126,7 +184,7 @@ def test_auth_and_role_permissions(test_ctx):
         json={"email": "admin@example.com", "password": "AdminPass123!"},
     )
     assert login_res.status_code == 200
-    admin_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+    admin_headers = _session_headers(client, login_res)
     assert client.get("/api/v1/admin/overview", headers=admin_headers).status_code == 200
 
     # Logout revokes session token
@@ -260,6 +318,88 @@ def test_case_isolation_and_full_verification_workflow(test_ctx):
     assert pdf_resp.status_code == 200
     assert pdf_resp.content.startswith(b"%PDF")
 
+    assert client.post("/api/v1/auth/logout", headers=h1).status_code == 200
+    relogin = client.post(
+        "/api/v1/auth/login",
+        json={"email": "sita@example.com", "password": "Password123!"},
+    )
+    assert relogin.status_code == 200
+    relogin_headers = _session_headers(client, relogin)
+    persisted_case = client.get(f"/api/v1/cases/{case_id}", headers=relogin_headers)
+    assert persisted_case.status_code == 200
+    assert persisted_case.json()["id"] == case_id
+
+
+def test_supplied_practice_documents_upload_and_compare_when_available(test_ctx):
+    demo_dir = os.environ.get("DRAVYA_DEMO_PDF_DIR")
+    if not demo_dir:
+        pytest.skip("Set DRAVYA_DEMO_PDF_DIR to run the supplied fictional PDF workflow.")
+    offer_path = Path(demo_dir) / "01_Offer_Letter.pdf"
+    contract_path = Path(demo_dir) / "02_Employment_Contract.pdf"
+    if not offer_path.is_file() or not contract_path.is_file():
+        pytest.skip("Both supplied fictional PDF files must exist in DRAVYA_DEMO_PDF_DIR.")
+
+    client, _ = test_ctx
+    headers, _ = _register_and_headers(client, "practice-case@example.com", "Practice Worker")
+    created = client.post(
+        "/api/v1/cases",
+        headers=headers,
+        json={"title": "Fictional Warehouse Helper Practice Case", "destination_country": "UAE"},
+    )
+    assert created.status_code == 201, created.text
+    case_id = created.json()["id"]
+
+    for path, document_type in (
+        (offer_path, "offer_letter"),
+        (contract_path, "contract"),
+    ):
+        uploaded = client.post(
+            f"/api/v1/cases/{case_id}/documents",
+            headers=headers,
+            data={"document_type": document_type},
+            files={"file": (path.name, path.read_bytes(), "application/pdf")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+
+    extraction = client.get(f"/api/v1/cases/{case_id}/extraction", headers=headers)
+    assert extraction.status_code == 200
+    extracted_salary = {
+        row["document_type"]: next(
+            condition
+            for condition in row["conditions"]
+            if condition["field_name"] == "salary"
+        )
+        for row in extraction.json()
+    }
+    assert extracted_salary["offer_letter"]["source_page"] == 1
+    assert extracted_salary["contract"]["source_page"] == 1
+
+    comparison = client.get(f"/api/v1/cases/{case_id}/comparison", headers=headers)
+    assert comparison.status_code == 200
+    items = {item["compared_field"]: item for item in comparison.json()["items"]}
+    assert items["job_position"]["outcome"] == "match"
+    assert items["salary"]["outcome"] == "difference"
+    assert items["salary"]["calculation_details"]["difference"] == 200.0
+    assert items["accommodation"]["outcome"] == "missing_from_contract"
+    print(
+        "PRACTICE_COMPARISON "
+        f"salary_offer={items['salary']['offer_value']} "
+        f"salary_contract={items['salary']['contract_value']} "
+        f"salary_difference={items['salary']['calculation_details']['difference']} "
+        f"salary_source_page={extracted_salary['offer_letter']['source_page']}"
+    )
+
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 200
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "practice-case@example.com", "password": "Password123!"},
+    )
+    assert login.status_code == 200
+    assert client.get(
+        f"/api/v1/cases/{case_id}",
+        headers=_session_headers(client, login),
+    ).status_code == 200
+
 
 def test_deterministic_comparison_edge_cases():
     # Different currencies must trigger needs_review, never guessing conversion
@@ -372,7 +512,7 @@ def test_ai_unconfigured_and_prompt_injection_safety(test_ctx):
 
 
 def test_otp_google_and_profile_fields(test_ctx):
-    client, _ = test_ctx
+    client, SessionLocal = test_ctx
     reg = client.post(
         "/api/v1/auth/register",
         json={
@@ -385,8 +525,10 @@ def test_otp_google_and_profile_fields(test_ctx):
     assert reg.status_code == 201
     reg_data = reg.json()
     assert reg_data["otp_required"] is True
-    otp = reg_data["dev_otp_preview"]
-    assert otp and len(otp) == 6
+    assert "access_token" not in reg_data
+    assert "dev_otp_preview" not in reg_data
+    otp = _last_mail_token(client, "otp", "sita.gurung@gmail.com")
+    assert len(otp) == 6
     assert reg_data["user"]["email_verified_at"] is None
 
     # Wrong OTP fails
@@ -396,11 +538,24 @@ def test_otp_google_and_profile_fields(test_ctx):
     )
     assert bad.status_code == 400
 
-    # Resend invalidates the first OTP and returns a fresh development code.
+    # The server enforces the cooldown before issuing a replacement code.
+    assert client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": "sita.gurung@gmail.com"},
+    ).status_code == 429
+    db = SessionLocal()
+    try:
+        db.query(EmailOtpToken).filter(
+            EmailOtpToken.user_id == reg_data["user"]["id"]
+        ).update({"created_at": datetime.now(timezone.utc) - timedelta(seconds=61)})
+        db.commit()
+    finally:
+        db.close()
     resend = client.post("/api/v1/auth/resend-otp", json={"email": "sita.gurung@gmail.com"})
     assert resend.status_code == 200
-    replacement_otp = resend.json()["dev_otp_preview"]
-    assert replacement_otp and len(replacement_otp) == 6
+    assert "dev_otp_preview" not in resend.json()
+    replacement_otp = _last_mail_token(client, "otp", "sita.gurung@gmail.com")
+    assert len(replacement_otp) == 6
     expired = client.post(
         "/api/v1/auth/verify-otp",
         json={"email": "sita.gurung@gmail.com", "otp_code": otp},
@@ -414,6 +569,8 @@ def test_otp_google_and_profile_fields(test_ctx):
     )
     assert ok.status_code == 200
     assert ok.json()["user"]["email_verified_at"] is not None
+    assert "access_token" not in ok.json()
+    headers = _session_headers(client, ok)
 
     # Verified accounts cannot request another OTP.
     assert client.post("/api/v1/auth/resend-otp", json={"email": "sita.gurung@gmail.com"}).status_code == 400
@@ -424,6 +581,7 @@ def test_otp_google_and_profile_fields(test_ctx):
         "email": "ram.thapa@gmail.com",
         "full_name": "Ram Thapa",
         "avatar_url": "https://example.com/avatar.png",
+        "google_email_verified": True,
     }
     with patch(
         "app.services.auth_service.AuthService.verify_google_id_token",
@@ -439,7 +597,7 @@ def test_otp_google_and_profile_fields(test_ctx):
     assert g_data["user"]["has_google_identity"] is True
 
     # Extended profile update works
-    headers = {"Authorization": f"Bearer {g_data['access_token']}"}
+    headers = _session_headers(client, g)
     prof = client.patch(
         "/api/v1/auth/me",
         headers=headers,
@@ -475,12 +633,136 @@ def test_unverified_email_cannot_login_or_use_protected_routes(test_ctx):
         json={"full_name": "Unverified Worker", "email": "pending@example.com", "password": "Password123!"},
     )
     assert registration.status_code == 201
-    assert registration.json()["access_token"] is None
-    assert client.post(
+    login = client.post(
         "/api/v1/auth/login",
         json={"email": "pending@example.com", "password": "Password123!"},
-    ).status_code == 403
+    )
+    assert login.status_code == 202
+    assert login.json()["otp_required"] is True
+    assert "access_token" not in login.json()
     assert client.get("/api/v1/cases").status_code == 401
+
+
+def test_csrf_and_email_only_google_requests_are_rejected(test_ctx):
+    client, _ = test_ctx
+    payload = {
+        "full_name": "CSRF Worker",
+        "email": "csrf@example.com",
+        "password": "Password123!",
+    }
+    no_csrf = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": "invalid"},
+        json=payload,
+    )
+    assert no_csrf.status_code == 403
+
+    email_only_google = client.post(
+        "/api/v1/auth/google",
+        json={"email": "google@example.com", "full_name": "Fake User"},
+    )
+    assert email_only_google.status_code == 422
+    config = client.get("/api/v1/auth/google-config")
+    assert set(config.json()) == {"client_id", "enabled"}
+
+
+def test_unhosted_google_email_requires_local_verification(test_ctx):
+    client, _ = test_ctx
+    claims = {
+        "subject": "google-unhosted-subject",
+        "email": "worker@outside.example",
+        "full_name": "Unhosted Worker",
+        "avatar_url": None,
+        "google_email_verified": False,
+    }
+    with patch(
+        "app.services.auth_service.AuthService.verify_google_id_token",
+        return_value=claims,
+    ):
+        response = client.post("/api/v1/auth/google", json={"id_token": "x" * 40})
+    assert response.status_code == 202
+    assert response.json()["otp_required"] is True
+    assert not response.cookies.get("dravya_session")
+    code = _last_mail_token(client, "otp", "worker@outside.example")
+    verified = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "worker@outside.example", "otp_code": code},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["user"]["email_verified_at"] is not None
+
+
+def test_smtp_failure_keeps_pending_account_recoverable(test_ctx):
+    client, SessionLocal = test_ctx
+    from fastapi import HTTPException
+
+    with patch(
+        "app.services.auth_service.EmailService.send_otp",
+        side_effect=HTTPException(status_code=503, detail="Email delivery unavailable."),
+    ):
+        failed_delivery = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Pending Worker",
+                "email": "mail-failure@example.com",
+                "password": "Password123!",
+            },
+        )
+    assert failed_delivery.status_code == 503
+    assert "otp" not in failed_delivery.text.lower()
+
+    db = SessionLocal()
+    try:
+        pending = db.query(User).filter(User.email == "mail-failure@example.com").one()
+        assert pending.email_verified_at is None
+        assert db.query(EmailOtpToken).filter(EmailOtpToken.user_id == pending.id).count() == 0
+    finally:
+        db.close()
+
+    resumed = client.post(
+        "/api/v1/auth/login",
+        json={"email": "mail-failure@example.com", "password": "Password123!"},
+    )
+    assert resumed.status_code == 202
+    assert resumed.json()["otp_required"] is True
+    assert not resumed.cookies.get("dravya_session")
+    assert _last_mail_token(client, "otp", "mail-failure@example.com")
+
+
+def test_expired_otp_and_inactive_accounts_are_blocked(test_ctx):
+    client, SessionLocal = test_ctx
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Expired Worker", "email": "expired@example.com", "password": "Password123!"},
+    )
+    assert registration.status_code == 201
+    db = SessionLocal()
+    try:
+        db.query(EmailOtpToken).filter(
+            EmailOtpToken.user_id == registration.json()["user"]["id"]
+        ).update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
+        db.commit()
+    finally:
+        db.close()
+    expired = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "expired@example.com", "otp_code": _last_mail_token(client, "otp", "expired@example.com")},
+    )
+    assert expired.status_code == 400
+
+    headers, user = _register_and_headers(client, "inactive@example.com")
+    db = SessionLocal()
+    try:
+        db.query(User).filter(User.id == user["id"]).update({"is_active": False})
+        db.commit()
+    finally:
+        db.close()
+    assert client.get("/api/v1/cases", headers=headers).status_code == 401
+    blocked_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "inactive@example.com", "password": "Password123!"},
+    )
+    assert blocked_login.status_code == 403
 
 
 def test_otp_attempt_limit_blocks_further_guesses(test_ctx):
@@ -490,6 +772,7 @@ def test_otp_attempt_limit_blocks_further_guesses(test_ctx):
         json={"full_name": "OTP User", "email": "otp-limit@example.com", "password": "Password123!"},
     )
     assert registration.status_code == 201
+    otp = _last_mail_token(client, "otp", "otp-limit@example.com")
     for _ in range(5):
         response = client.post(
             "/api/v1/auth/verify-otp",
@@ -501,6 +784,10 @@ def test_otp_attempt_limit_blocks_further_guesses(test_ctx):
         json={"email": "otp-limit@example.com", "otp_code": "000000"},
     )
     assert blocked.status_code == 429
+    assert client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "otp-limit@example.com", "otp_code": otp},
+    ).status_code == 429
 
 
 def test_google_identity_linking_and_duplicate_prevention(test_ctx):
@@ -569,7 +856,8 @@ def test_profile_photo_private_upload_and_removal(test_ctx):
         files={"file": ("profile.jpg", b"not an image", "image/jpeg")},
     )
     assert bad_upload.status_code == 400
-    assert client.get("/api/v1/auth/me/profile-photo").status_code == 401
+    no_session = {"Cookie": f"dravya_csrf={client.cookies.get('dravya_csrf')}"}
+    assert client.get("/api/v1/auth/me/profile-photo", headers=no_session).status_code == 401
 
     removed = client.delete("/api/v1/auth/me/profile-photo", headers=headers)
     assert removed.status_code == 200
@@ -586,8 +874,8 @@ def test_password_reset_email_change_and_session_revocation(test_ctx):
         json={"email": "security@example.com"},
     )
     assert reset_requested.status_code == 200
-    reset_token = reset_requested.json()["dev_reset_token"]
-    assert reset_token
+    assert "dev_reset_token" not in reset_requested.json()
+    reset_token = _last_mail_token(client, "reset", "security@example.com")
     reset = client.post(
         "/api/v1/auth/reset-password",
         json={"token": reset_token, "new_password": "NewPassword456!"},
@@ -600,7 +888,7 @@ def test_password_reset_email_change_and_session_revocation(test_ctx):
         json={"email": "security@example.com", "password": "NewPassword456!"},
     )
     assert login.status_code == 200
-    new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    new_headers = _session_headers(client, login)
 
     updated_profile = client.patch(
         "/api/v1/auth/me",
@@ -617,8 +905,8 @@ def test_password_reset_email_change_and_session_revocation(test_ctx):
         json={"new_email": "updated@example.com", "current_password": "NewPassword456!"},
     )
     assert email_change.status_code == 200
-    confirmation_token = email_change.json()["dev_confirmation_token"]
-    assert confirmation_token
+    assert "dev_confirmation_token" not in email_change.json()
+    confirmation_token = _last_mail_token(client, "email-change", "updated@example.com")
     confirmed = client.post(
         "/api/v1/auth/me/email-change/confirm",
         headers=new_headers,
@@ -627,10 +915,8 @@ def test_password_reset_email_change_and_session_revocation(test_ctx):
     assert confirmed.status_code == 200
     assert confirmed.json()["user"]["email"] == "updated@example.com"
     assert client.get("/api/v1/auth/me", headers=new_headers).status_code == 401
-    assert client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {confirmed.json()['access_token']}"},
-    ).status_code == 200
+    confirmed_headers = _session_headers(client, confirmed)
+    assert client.get("/api/v1/auth/me", headers=confirmed_headers).status_code == 200
     assert client.post(
         "/api/v1/auth/login",
         json={"email": "updated@example.com", "password": "NewPassword456!"},
@@ -644,6 +930,9 @@ def test_google_token_verification_checks_audience_and_verified_email(test_ctx):
         "sub": "verified-google-subject",
         "email": "google@example.com",
         "email_verified": True,
+        "aud": "web-client-id",
+        "iss": "https://accounts.google.com",
+        "exp": int(time.time()) + 300,
         "name": "Google User",
         "picture": "https://example.com/avatar.jpg",
     }
@@ -666,6 +955,16 @@ def test_google_token_verification_checks_audience_and_verified_email(test_ctx):
     ), patch("google.oauth2.id_token.verify_oauth2_token", return_value=claims):
         from fastapi import HTTPException
 
+        with pytest.raises(HTTPException) as exc_info:
+            AuthService.verify_google_id_token("signed-token-value")
+    assert exc_info.value.status_code == 401
+
+    claims["email_verified"] = True
+    claims["aud"] = "different-client-id"
+    with patch(
+        "app.services.auth_service.get_settings",
+        return_value=SimpleNamespace(GOOGLE_CLIENT_ID="web-client-id"),
+    ), patch("google.oauth2.id_token.verify_oauth2_token", return_value=claims):
         with pytest.raises(HTTPException) as exc_info:
             AuthService.verify_google_id_token("signed-token-value")
     assert exc_info.value.status_code == 401

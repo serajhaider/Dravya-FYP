@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Bot, Copy, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { apiRequest, getStoredToken } from '../api/client';
+import { apiRequest, getCsrfToken } from '../api/client';
 import { MarkdownMessage } from '../components/common/MarkdownMessage';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
@@ -119,12 +119,13 @@ export function AskDravyaPage() {
         messages: [...(prev?.messages || []), tempUser, { id: tempBotId, role: 'assistant', content: '', citations: [] }],
       }));
 
-      const token = getStoredToken();
+      const csrfToken = await getCsrfToken();
       const resp = await fetch(`/api/v1/ai/conversations/${conv.id}/messages/stream`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'X-CSRF-Token': csrfToken,
         },
         body: JSON.stringify({ content: text, language: lang }),
       });

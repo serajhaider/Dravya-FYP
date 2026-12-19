@@ -45,9 +45,7 @@ function AuthDivider({ label }) {
 
 export function LoginPage() {
   const { t } = useI18n();
-  const [params] = useSearchParams();
   const [error, setError] = useState('');
-  const autoGoogle = params.get('google') === '1';
 
   return (
     <AuthCard
@@ -59,7 +57,7 @@ export function LoginPage() {
         {error && <div role="alert" className="auth-error">{error}</div>}
         <EmailLoginForm onError={setError} />
         <AuthDivider label={t.auth?.orDivider || 'OR'} />
-        <GoogleLoginButton autoOpen={autoGoogle} onError={setError} />
+        <GoogleLoginButton onError={setError} />
         <p className="auth-switch">
           {t.auth?.noAccount || "Don't have an account?"}{' '}
           <Link to="/register">{t.auth?.registerLink || t.nav.getStarted}</Link>
@@ -96,16 +94,15 @@ export function RegisterPage() {
 export function VerifyOtpPage() {
   const { t } = useI18n();
   const location = useLocation();
-  const email = location.state?.email || '';
-  const devOtpPreview = location.state?.devOtpPreview || null;
+  const email = location.state?.email || sessionStorage.getItem('dravya_pending_email') || '';
 
   return (
     <AuthCard
       title={t.auth?.otpTitle || 'Verify your email address'}
-      subtitle={`${t.auth?.otpSubtitle || 'Enter the 6-digit code sent to'} ${email || ''}`}
+      subtitle={t.auth?.otpSubtitle || 'Enter the 6-digit code sent to your email address.'}
       variant="support"
     >
-      <OtpVerificationForm initialEmail={email} initialDevOtp={devOtpPreview} />
+      <OtpVerificationForm initialEmail={email} />
     </AuthCard>
   );
 }
@@ -114,7 +111,6 @@ export function ForgotPasswordPage() {
   const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
-  const [resetToken, setResetToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -127,10 +123,13 @@ export function ForgotPasswordPage() {
         method: 'POST',
         body: JSON.stringify({ email }),
       });
-      setMsg(res.message);
-      setResetToken(res.dev_reset_token || '');
+      setMsg(t.auth?.resetRequested || res.message);
     } catch (err) {
-      setError(err.message);
+      setError(
+        err.status === 503
+          ? t.auth?.emailDeliveryUnavailable || 'Email delivery is unavailable. Try again later.'
+          : err.message,
+      );
     } finally {
       setBusy(false);
     }
@@ -141,14 +140,6 @@ export function ForgotPasswordPage() {
       {msg ? (
         <div className="p-4 rounded-xl bg-[#EAF7F4] text-[#086467] text-sm space-y-3">
           <p>{msg}</p>
-          {resetToken && (
-            <Link
-              to={`/reset-password?token=${encodeURIComponent(resetToken)}`}
-              className="inline-flex font-semibold underline underline-offset-4"
-            >
-              {t.auth?.updatePassword || 'Continue to set a new password'}
-            </Link>
-          )}
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -166,7 +157,7 @@ export function ForgotPasswordPage() {
             disabled={busy}
             className="btn-interactive w-full py-3 rounded-xl bg-[#087F83] text-white font-semibold shadow-lg shadow-teal-900/15 disabled:opacity-60"
           >
-            {busy ? '…' : t.auth?.requestReset || 'Send reset link'}
+            {busy ? t.auth?.sendingReset || 'Sending…' : t.auth?.requestReset || 'Send reset link'}
           </button>
         </form>
       )}
@@ -181,10 +172,12 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErr('');
+    setBusy(true);
     try {
       const res = await apiRequest('/auth/reset-password', {
         method: 'POST',
@@ -192,7 +185,9 @@ export function ResetPasswordPage() {
       });
       setMsg(res.message);
     } catch (e2) {
-      setErr(e2.message);
+      setErr(e2.status === 400 ? t.auth?.invalidResetToken || 'The reset link is invalid or expired.' : e2.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -222,8 +217,8 @@ export function ResetPasswordPage() {
             onChange={(e) => setPassword(e.target.value)}
             className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-700/10 focus:border-teal-700"
           />
-          <button type="submit" className="btn-interactive w-full py-3 rounded-xl bg-[#087F83] text-white font-semibold">
-            {t.auth?.updatePassword || 'Update password'}
+          <button type="submit" disabled={busy} className="btn-interactive w-full py-3 rounded-xl bg-[#087F83] text-white font-semibold disabled:opacity-60">
+            {busy ? t.auth?.updatingPassword || 'Updating password…' : t.auth?.updatePassword || 'Update password'}
           </button>
         </form>
       )}

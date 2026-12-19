@@ -52,12 +52,17 @@ export function EmailSignupForm({ onError }) {
       navigate('/verify-otp', {
         state: {
           email: res.user?.email || form.email.trim().toLowerCase(),
-          devOtpPreview: res.dev_otp_preview || null,
           next: safeNext,
         },
       });
     } catch (err) {
-      onError?.(err.message);
+      onError?.(
+        err.status === 409
+          ? t.auth?.accountExists || 'An account already uses this email. Sign in to resume verification.'
+          : err.status === 503
+            ? t.auth?.emailDeliveryUnavailable || 'Email delivery is unavailable. Try again later.'
+            : err.message,
+      );
     } finally {
       setBusy(false);
     }
@@ -133,7 +138,7 @@ export function EmailSignupForm({ onError }) {
         disabled={busy}
         className="auth-submit btn-interactive"
       >
-        {busy ? '…' : t.auth?.createAccount || t.nav.getStarted}
+        {busy ? t.auth?.creatingAccount || 'Creating account…' : t.auth?.createAccount || t.nav.getStarted}
       </button>
     </form>
   );

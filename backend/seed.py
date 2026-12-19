@@ -1,13 +1,7 @@
-"""
-Safe, explicit development seeder for Dravya.
-Creates sample worker & admin accounts and curated reference source metadata
-inside the isolated 'dravya' schema ONLY. Never touches public.dofe_* tables.
-"""
+"""Seed optional reference-source metadata without creating demo user accounts."""
 
 from app.core.database import Base, SessionLocal, engine, ensure_app_schema
-from app.core.security import hash_password
 from app.models.operations import ReferenceSource
-from app.models.user import User
 
 
 def seed() -> None:
@@ -15,26 +9,6 @@ def seed() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        if not db.query(User).filter(User.email == "admin@dravya.local").first():
-            db.add(
-                User(
-                    full_name="Dravya Administrator",
-                    email="admin@dravya.local",
-                    password_hash=hash_password("AdminPass123!"),
-                    role="admin",
-                    preferred_language="en",
-                )
-            )
-        if not db.query(User).filter(User.email == "worker@dravya.local").first():
-            db.add(
-                User(
-                    full_name="Sita Gurung (Demo Worker)",
-                    email="worker@dravya.local",
-                    password_hash=hash_password("WorkerPass123!"),
-                    role="worker",
-                    preferred_language="en",
-                )
-            )
         if db.query(ReferenceSource).count() == 0:
             db.add(
                 ReferenceSource(

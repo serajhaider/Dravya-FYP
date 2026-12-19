@@ -26,18 +26,21 @@ export function EmailLoginForm({ onError }) {
     }
     setBusy(true);
     try {
-      const user = await login(email.trim().toLowerCase(), password);
-      if (user.auth_provider === 'email' && !user.email_verified_at && user.role !== 'admin') {
-        navigate('/verify-otp', { state: { email: user.email, next: safeNext } });
+      const result = await login(email.trim().toLowerCase(), password);
+      if (result.otp_required) {
+        navigate('/verify-otp', { state: { email: result.user.email, next: safeNext } });
         return;
       }
+      const user = result;
       navigate(user.role === 'admin' ? '/admin' : safeNext || '/dashboard');
     } catch (err) {
-      if (err.status === 403 && err.message.toLowerCase().includes('email not verified')) {
-        navigate('/verify-otp', { state: { email: email.trim().toLowerCase(), next: safeNext } });
-      } else {
-        onError?.(err.message);
-      }
+      onError?.(
+        err.status === 401
+          ? t.auth?.invalidCredentials || 'Invalid email or password.'
+          : err.status === 403
+            ? t.auth?.inactiveAccount || 'This account is unavailable. Contact support.'
+            : err.message,
+      );
     } finally {
       setBusy(false);
     }
@@ -100,7 +103,7 @@ export function EmailLoginForm({ onError }) {
         disabled={busy}
         className="auth-submit btn-interactive"
       >
-        {busy ? '…' : t.nav.login}
+        {busy ? t.auth?.signingIn || 'Signing in…' : t.nav.login}
       </button>
     </form>
   );

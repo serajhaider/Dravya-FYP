@@ -2,14 +2,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import rate_limiter
-from app.core.security import bearer_scheme, decode_access_token, get_current_user
+from app.core.security import (
+    CSRF_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
+    bearer_scheme,
+    create_csrf_token,
+    decode_access_token,
+    get_current_user,
+)
 from app.models.user import User, UserSession
 from app.schemas.all import (
     ChangePasswordRequest,
@@ -32,12 +39,55 @@ from app.services.profile_service import ProfileService
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+def _set_session_cookie(response: Response, request: Request, access_token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=access_token,
+        max_age=get_settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=request.url.scheme == "https",
+        httponly=True,
+        samesite="lax",
+    )
+
+
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+@router.get("/csrf")
+def csrf_challenge(request: Request, response: Response):
+    token = create_csrf_token()
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=token,
+        max_age=12 * 60 * 60,
+        httponly=False,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {"csrf_token": token}
+
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     client_ip = _client_ip(request)
     rate_limiter.check(f"register:{client_ip}", limit=15, window_seconds=60)
     result = AuthService.register_user(
@@ -48,17 +98,21 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         preferred_language=payload.preferred_language,
         ip_address=client_ip,
     )
+    _clear_session_cookie(response, request)
     return {
-        "access_token": None,
-        "token_type": "bearer",
         "user": UserOut.model_validate(result["user"]),
         "otp_required": True,
-        "dev_otp_preview": result.get("dev_otp_preview"),
+        "resend_after_seconds": 60,
     }
 
 
 @router.post("/verify-otp")
-def verify_otp(payload: VerifyOtpRequest, request: Request, db: Session = Depends(get_db)):
+def verify_otp(
+    payload: VerifyOtpRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     client_ip = _client_ip(request)
     rate_limiter.check(f"verify-otp:{client_ip}", limit=20, window_seconds=60)
     result = AuthService.verify_otp(
@@ -68,11 +122,8 @@ def verify_otp(payload: VerifyOtpRequest, request: Request, db: Session = Depend
         user_agent=request.headers.get("user-agent"),
         ip_address=client_ip,
     )
-    return {
-        "access_token": result["access_token"],
-        "token_type": result["token_type"],
-        "user": UserOut.model_validate(result["user"]),
-    }
+    _set_session_cookie(response, request, result["access_token"])
+    return {"user": UserOut.model_validate(result["user"])}
 
 
 @router.post("/resend-otp")
@@ -88,7 +139,12 @@ def google_config():
 
 
 @router.post("/google")
-def google_login(payload: GoogleLoginRequest, request: Request, db: Session = Depends(get_db)):
+def google_login(
+    payload: GoogleLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     client_ip = _client_ip(request)
     rate_limiter.check(f"google-login:{client_ip}", limit=20, window_seconds=60)
     result = AuthService.google_login(
@@ -97,12 +153,47 @@ def google_login(payload: GoogleLoginRequest, request: Request, db: Session = De
         user_agent=request.headers.get("user-agent"),
         ip_address=client_ip,
     )
+    if result.get("otp_required"):
+        user = UserOut.model_validate(result["user"])
+        pending_response = JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={"otp_required": True, "user": user.model_dump(mode="json")},
+        )
+        _clear_session_cookie(pending_response, request)
+        return pending_response
+    _set_session_cookie(response, request, result["access_token"])
     return {
-        "access_token": result["access_token"],
-        "token_type": result["token_type"],
         "user": UserOut.model_validate(result["user"]),
         "is_new_user": result["is_new_user"],
     }
+
+
+@router.post("/login")
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    client_ip = _client_ip(request)
+    rate_limiter.check(f"login:{client_ip}", limit=25, window_seconds=60)
+    result = AuthService.authenticate_user(
+        db=db,
+        email=str(payload.email),
+        password=payload.password,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=client_ip,
+    )
+    user = UserOut.model_validate(result["user"])
+    if result.get("otp_required"):
+        pending_response = JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={"otp_required": True, "user": user.model_dump(mode="json")},
+        )
+        _clear_session_cookie(pending_response, request)
+        return pending_response
+    _set_session_cookie(response, request, result["access_token"])
+    return {"user": user}
 
 
 @router.post("/google/link", response_model=UserOut)
@@ -116,38 +207,26 @@ def link_google(
     return current_user
 
 
-@router.post("/login")
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    client_ip = _client_ip(request)
-    rate_limiter.check(f"login:{client_ip}", limit=25, window_seconds=60)
-    result = AuthService.authenticate_user(
-        db=db,
-        email=str(payload.email),
-        password=payload.password,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=client_ip,
-    )
-    return {
-        "access_token": result["access_token"],
-        "token_type": result["token_type"],
-        "user": UserOut.model_validate(result["user"]),
-    }
-
-
 @router.post("/logout")
 def logout(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if credentials:
-        payload = decode_access_token(credentials.credentials)
+    session_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not session_token and credentials:
+        session_token = credentials.credentials
+    if session_token:
+        payload = decode_access_token(session_token)
         sid = payload.get("sid")
         if sid:
             session_row = db.get(UserSession, int(sid))
             if session_row and session_row.user_id == current_user.id:
                 session_row.revoked_at = datetime.now(timezone.utc)
                 db.commit()
+    _clear_session_cookie(response, request)
     return {"message": "Signed out successfully."}
 
 
@@ -222,10 +301,8 @@ def request_email_change(
         str(payload.new_email),
         payload.current_password,
     )
-    settings = get_settings()
     return {
         "message": "Check the new email address to confirm the change.",
-        "dev_confirmation_token": token if settings.APP_ENV == "development" and not settings.SMTP_HOST else None,
     }
 
 
@@ -233,6 +310,7 @@ def request_email_change(
 def confirm_email_change(
     payload: EmailChangeConfirmRequest,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -243,11 +321,8 @@ def confirm_email_change(
         request.headers.get("user-agent"),
         _client_ip(request),
     )
-    return {
-        "access_token": result["access_token"],
-        "token_type": result["token_type"],
-        "user": UserOut.model_validate(result["user"]),
-    }
+    _set_session_cookie(response, request, result["access_token"])
+    return {"user": UserOut.model_validate(result["user"])}
 
 
 @router.post("/change-password")
@@ -263,11 +338,9 @@ def change_password(
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     rate_limiter.check(f"forgot:{_client_ip(request)}", limit=10, window_seconds=60)
-    token = AuthService.create_password_reset(db, str(payload.email))
-    settings = get_settings()
+    AuthService.create_password_reset(db, str(payload.email))
     return {
         "message": "If an account with that email exists, password reset instructions have been sent.",
-        "dev_reset_token": token if settings.APP_ENV == "development" and not settings.SMTP_HOST else None,
     }
 
 

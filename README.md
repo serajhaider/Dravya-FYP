@@ -14,7 +14,9 @@ Dravya is an independent decision-support web platform built with **React + Java
    - Landing page, About, How It Works, Features, Help Centre, Privacy Policy, Terms of Use, Contact/Feedback form.
    - Full English / Nepali language switcher across public, worker, AI, and settings views.
 2. **Authentication & Security**
-   - `bcrypt` password hashing, JWT bearer sessions with revocable `user_sessions`, password reset tokens, email verification tokens, and role-based access control (`worker` / `admin`).
+   - `bcrypt` password hashing, email OTP verification through SMTP, Google Identity Services ID-token verification, and revocable `user_sessions`.
+   - Browser sessions use HttpOnly SameSite cookies with signed CSRF protection; access tokens are not stored in browser storage or URLs.
+   - Password reset links are single-use, time-limited, and sent only to verified password accounts.
    - Strict per-case ownership checks on all cases, documents, findings, payments, and AI conversations.
 3. **Verification Cases & Private Document Pipeline**
    - Create/edit/archive/reopen cases (with or without a DOFE lot number).
@@ -46,10 +48,14 @@ Dravya is an independent decision-support web platform built with **React + Java
 ### 1. Configure Backend Environment
 
 ```powershell
-Copy-Item backend\.env.example backend\.env
+if (-not (Test-Path backend\.env)) {
+    Copy-Item backend\.env.example backend\.env
+} else {
+    Write-Host "backend\.env already exists; edit it without replacing existing settings."
+}
 ```
 
-Edit `backend\.env` and set your PostgreSQL credentials (pointing to your existing DOFE database), SMTP settings, Google OAuth client ID, and optional Gemini API key:
+Edit `backend\.env` and add only missing settings; preserve the existing PostgreSQL URL and other configured values. Set a private random `SECRET_KEY`, SMTP settings, Google OAuth client ID, and optional Gemini API key. Never commit or share this file:
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/YOUR_DATABASE_NAME
@@ -58,26 +64,20 @@ SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=your_sender@gmail.com
 SMTP_PASSWORD=your_email_app_password
-SMTP_FROM=Dravya <your_sender@gmail.com>
+SMTP_FROM=your_sender@gmail.com
 GOOGLE_CLIENT_ID=your-web-oauth-client-id.apps.googleusercontent.com
 ```
 
-For Google sign-in, create an OAuth **Web application** client in Google Cloud Console and add `http://localhost:5173` (plus your deployed frontend origin) to its Authorized JavaScript origins. Keep the client ID in the backend `.env`; do not add a Google client secret to frontend code. For Gmail SMTP, use an app password and keep STARTTLS enabled. Set a unique `SECRET_KEY` and `APP_DEBUG=false` when `APP_ENV=production`.
+For Google sign-in, create an OAuth **Web application** client in Google Cloud Console and add `http://localhost:5173` to its Authorized JavaScript origins. Keep the public client ID in the backend `.env`; never add a Google client secret to the frontend. For Gmail SMTP, use an App Password (not your account password), a verified sender, port 587, and STARTTLS. SMTP acceptance does not guarantee inbox placement. Set a unique `SECRET_KEY` and `APP_DEBUG=false` when `APP_ENV=production`.
 
-### 2. Run Migrations (Creates `dravya` Schema Only — Preserves `public.dofe_*`)
+### 2. Check and Run Migrations (Changes Only the `dravya` Schema)
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-The authentication migration adds Google identity and email-change records, private profile-photo metadata, and allows `password_hash` to be null for Google-only accounts. It uses the existing `dravya.users`, `user_sessions`, and OTP tables; it does not modify `public.dofe_*`. Review the migration and take a database backup before applying it.
-
-Optional safe development seed (creates `worker@dravya.local` / `WorkerPass123!` and `admin@dravya.local` / `AdminPass123!`):
-
-```powershell
-.\.venv\Scripts\python.exe seed.py
-```
+Check `alembic current` and `alembic heads` first. The pending additive migration adds provider identity and email-change records plus private profile-photo metadata; it preserves existing users and cases and does not modify `public.dofe_*` or n8n data. Do not run demo seeds to test authentication.
 
 ### 3. Start Backend API Server
 

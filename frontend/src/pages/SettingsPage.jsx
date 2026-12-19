@@ -19,7 +19,6 @@ export function SettingsPage() {
   const [message, setMessage] = useState(
     params.get('welcome') === '1' ? 'Email verified. You can now update your profile.' : '',
   );
-  const [devEmailToken, setDevEmailToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const confirmingToken = useRef(false);
@@ -42,7 +41,6 @@ export function SettingsPage() {
     try {
       await confirmEmailChange(token);
       setMessage(t.profile?.emailChanged || 'Email address updated and verified.');
-      setDevEmailToken('');
       setEmailForm({ new_email: '', current_password: '' });
       setParams({}, { replace: true });
     } catch (err) {
@@ -71,7 +69,6 @@ export function SettingsPage() {
         ...(user?.has_password ? { current_password: emailForm.current_password } : {}),
       });
       setMessage(result.message || t.profile?.emailChangeSent || 'Check your new email for a confirmation link.');
-      setDevEmailToken(result.dev_confirmation_token || '');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -160,15 +157,6 @@ export function SettingsPage() {
             {busy ? '…' : t.profile?.changeEmail || 'Send verification link'}
           </button>
         </form>
-        {devEmailToken && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 space-y-3">
-            <p>{t.profile?.emailChangeDev || 'Development confirmation token:'}</p>
-            <code className="block break-all font-mono text-xs">{devEmailToken}</code>
-            <button type="button" disabled={busy} onClick={() => confirmEmail(devEmailToken)} className="font-semibold underline underline-offset-4">
-              {t.profile?.confirmEmail || 'Confirm email change'}
-            </button>
-          </div>
-        )}
       </section>
 
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7 space-y-5 shadow-sm">

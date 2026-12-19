@@ -31,10 +31,16 @@ export function AppLayout({ adminMode = false }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
   const handleLogout = async () => {
-    await logout();
-    navigate('/');
+    setLogoutError('');
+    try {
+      await logout();
+      navigate('/');
+    } catch {
+      setLogoutError(t.auth?.logoutFailed || 'Could not safely sign out. Check your connection and try again.');
+    }
   };
 
   return (
@@ -83,6 +89,7 @@ export function AppLayout({ adminMode = false }) {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {logoutError && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{logoutError}</p>}
           <div key={pathname} className="animate-page-enter">
             <Outlet />
           </div>
