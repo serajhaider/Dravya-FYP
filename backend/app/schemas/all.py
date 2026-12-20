@@ -179,7 +179,7 @@ class ReferenceSourceUpdateRequest(BaseModel):
 
 class AiConversationCreateRequest(BaseModel):
     title: str = "New conversation"
-    mode: str = "case"  # case | help
+    mode: Literal["case", "help", "dofe"] = "help"
     case_id: Optional[int] = None
     language: str = "en"
 

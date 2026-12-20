@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, get_dofe_db
 from app.core.security import get_current_user
 from app.models.user import User
 from app.schemas.all import AiConversationCreateRequest, AiMessageCreateRequest
@@ -99,6 +99,7 @@ def send_message(
     payload: AiMessageCreateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    dofe_db: Session = Depends(get_dofe_db),
 ):
     conv = AiConversationService.get_owned_conversation(db, conversation_id, current_user)
     result = AiConversationService.send_message(
@@ -107,6 +108,7 @@ def send_message(
         conversation=conv,
         prompt=payload.content,
         language=payload.language,
+        dofe_db=dofe_db,
     )
     return {
         "user_message": {
@@ -132,6 +134,7 @@ def stream_message(
     payload: AiMessageCreateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    dofe_db: Session = Depends(get_dofe_db),
 ):
     conv = AiConversationService.get_owned_conversation(db, conversation_id, current_user)
     return StreamingResponse(
@@ -141,6 +144,7 @@ def stream_message(
             conversation=conv,
             prompt=payload.content,
             language=payload.language,
+            dofe_db=dofe_db,
         ),
         media_type="text/event-stream",
     )
@@ -152,9 +156,16 @@ def retry_last_message(
     language: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    dofe_db: Session = Depends(get_dofe_db),
 ):
     conv = AiConversationService.get_owned_conversation(db, conversation_id, current_user)
-    res = AiConversationService.retry_last_message(db=db, user=current_user, conversation=conv, language=language)
+    res = AiConversationService.retry_last_message(
+        db=db,
+        user=current_user,
+        conversation=conv,
+        language=language,
+        dofe_db=dofe_db,
+    )
     msg = res["assistant_message"]
     return {
         "assistant_message": {

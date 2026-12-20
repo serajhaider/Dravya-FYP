@@ -9,7 +9,7 @@ from app.models.comparison import Comparison, Finding
 from app.models.document import Document, ExtractedCondition
 from app.models.operations import VerificationChecklistItem
 from app.models.user import User
-from app.services.dofe_reference_service import DofeReferenceService
+from app.services.dofe_open_lot_service import DofeOpenLotService
 
 DEFAULT_CHECKLIST_KEYS = [
     "job_position_checked",
@@ -136,7 +136,7 @@ class VerificationCaseService:
     ) -> VerificationCase:
         selected_job = custom_snapshot
         if selected_job is None:
-            detail = DofeReferenceService.get_lot_detail(dofe_db, lot_no)
+            detail = DofeOpenLotService.get_lot_detail(dofe_db, lot_no)
             if not detail.get("found"):
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,

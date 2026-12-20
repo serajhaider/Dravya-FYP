@@ -6,6 +6,43 @@ function readCsrfCookie() {
   return cookie ? decodeURIComponent(cookie.slice('dravya_csrf='.length)) : '';
 }
 
+function safeErrorMessage(data, status) {
+  if (status === 422) return 'Some submitted values are invalid. Review them and try again.';
+  if (status === 503) return 'This service is temporarily unavailable. Please try again.';
+  if (status >= 500) return 'The request could not be completed. Please try again.';
+
+  const detail = data && typeof data === 'object' ? data.detail || data.message : data;
+  if (typeof detail === 'string') {
+    const message = detail.trim();
+    if (
+      message &&
+      message.length <= 240 &&
+      !/\[object Object\]|sql|traceback|database_url|\.env|password|secret|select\s|insert\s|update\s|delete\s/i.test(message)
+    ) {
+      return message;
+    }
+  }
+  if (Array.isArray(detail)) {
+    const message = detail.find((item) => typeof item?.msg === 'string')?.msg;
+    if (message && message.length <= 160) return 'Some submitted values are invalid. Review them and try again.';
+  }
+  if (status === 401) return 'Please sign in again to continue.';
+  if (status === 403) return 'You do not have permission to do that.';
+  if (status === 404) return 'The requested item could not be found.';
+  if (status === 429) return 'Too many requests. Please wait a moment and try again.';
+  return 'The request failed. Please try again.';
+}
+
+function requestError(error) {
+  if (error?.name === 'AbortError') return error;
+  if (error instanceof TypeError) {
+    const networkError = new Error('Could not reach the service. Check your connection and try again.');
+    networkError.kind = 'network';
+    return networkError;
+  }
+  return error;
+}
+
 export async function getCsrfToken() {
   const existing = readCsrfCookie();
   if (existing) return existing;
@@ -14,7 +51,7 @@ export async function getCsrfToken() {
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok || !data.csrf_token) {
-          throw new Error(data.detail || 'Could not start a secure session. Refresh and try again.');
+          throw new Error(safeErrorMessage(data, res.status) || 'Could not start a secure session. Refresh and try again.');
         }
         return data.csrf_token;
       })
@@ -35,11 +72,16 @@ export async function apiRequest(path, options = {}) {
     headers['X-CSRF-Token'] = await getCsrfToken();
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      credentials: 'include',
+      headers,
+    });
+  } catch (error) {
+    throw requestError(error);
+  }
 
   if (res.status === 204) return null;
 
@@ -47,12 +89,9 @@ export async function apiRequest(path, options = {}) {
   const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
   if (!res.ok) {
-    const message =
-      typeof data === 'object' && data !== null
-        ? data.detail || data.message || 'Request failed'
-        : String(data || 'Request failed');
-    const err = new Error(message);
+    const err = new Error(safeErrorMessage(data, res.status));
     err.status = res.status;
+    err.kind = res.status === 422 ? 'validation' : res.status === 503 || res.status >= 500 ? 'service' : 'request';
     throw err;
   }
   return data;
@@ -64,20 +103,22 @@ export async function apiBlobRequest(path, options = {}) {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     headers['X-CSRF-Token'] = await getCsrfToken();
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      credentials: 'include',
+      headers,
+    });
+  } catch (error) {
+    throw requestError(error);
+  }
   if (!res.ok) {
     const contentType = res.headers.get('content-type') || '';
     const data = contentType.includes('application/json') ? await res.json() : await res.text();
-    const message =
-      typeof data === 'object' && data !== null
-        ? data.detail || data.message || 'Request failed'
-        : String(data || 'Request failed');
-    const err = new Error(message);
+    const err = new Error(safeErrorMessage(data, res.status));
     err.status = res.status;
+    err.kind = res.status === 422 ? 'validation' : res.status === 503 || res.status >= 500 ? 'service' : 'request';
     throw err;
   }
   return res.blob();

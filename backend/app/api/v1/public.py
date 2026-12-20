@@ -1,11 +1,11 @@
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db, get_dofe_db
 from app.models.operations import Feedback
 from app.schemas.all import ContactFeedbackRequest
-from app.services.dofe_reference_service import DofeReferenceService
+from app.services.dofe_open_lot_service import DofeOpenLotService
 
 router = APIRouter(tags=["Public & DOFE References"])
 
@@ -24,10 +24,11 @@ def search_references(
     currency: Optional[str] = None,
     agency: Optional[str] = None,
     page: int = Query(1, ge=1),
-    page_size: int = Query(15, ge=1, le=50),
+    page_size: int = Query(12, ge=1, le=50),
+    quick_filter: Literal["all", "added_today", "closing_today", "closing_tomorrow"] = "all",
     dofe_db: Session = Depends(get_dofe_db),
 ):
-    return DofeReferenceService.search_lots(
+    result = DofeOpenLotService.search_lots(
         db=dofe_db,
         lot_no=lot_no,
         country=country,
@@ -37,12 +38,30 @@ def search_references(
         agency=agency,
         page=page,
         page_size=page_size,
+        quick_filter=quick_filter,
     )
+    if not result.get("db_available"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verified DOFE deadline information is temporarily unavailable.",
+        )
+    return result
+
+
+@router.get("/references/options")
+def get_reference_search_options(dofe_db: Session = Depends(get_dofe_db)):
+    result = DofeOpenLotService.get_search_options(dofe_db)
+    if not result.get("db_available"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verified DOFE search options are temporarily unavailable.",
+        )
+    return result
 
 
 @router.get("/references/{lot_no}")
 def get_reference_detail(lot_no: str, dofe_db: Session = Depends(get_dofe_db)):
-    detail = DofeReferenceService.get_lot_detail(dofe_db, lot_no, include_raw=False)
+    detail = DofeOpenLotService.get_lot_detail(dofe_db, lot_no, include_raw=False)
     if not detail.get("db_available"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

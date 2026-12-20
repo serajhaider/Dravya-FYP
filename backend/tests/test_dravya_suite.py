@@ -5,6 +5,7 @@ import os
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from fpdf import FPDF
@@ -22,6 +23,7 @@ from app.models.user import EmailOtpToken, User
 from app.services.ai_provider import AiCompletionResult
 from app.services.comparison_service import _evaluate_field
 from app.services.dofe_reference_service import _compute_freshness, _normalize_job_entry
+from app.services.dofe_open_lot_service import DofeOpenLotService, normalize_lot_number, parse_deadline
 from app.services.email_service import EmailService
 
 
@@ -465,6 +467,13 @@ def test_ai_unconfigured_and_prompt_injection_safety(test_ctx):
         assert "not configured" in msg_res.json()["assistant_message"]["content"].lower()
 
     # With a mocked configured provider, verify grounded response & citations
+    consent_res = client.patch(
+        "/api/v1/auth/me",
+        headers=h1,
+        json={"accept_ai_consent": True},
+    )
+    assert consent_res.status_code == 200
+
     class FakeProvider:
         name = "gemini"
 
@@ -1009,3 +1018,107 @@ def test_production_settings_reject_placeholder_secrets():
         SECRET_KEY="a" * 48,
     )
     assert production.APP_ENV == "production"
+
+
+def test_dofe_deadline_parser_uses_nepal_time_and_rejects_unknown_values():
+    deadline = parse_deadline("1/11/2029 11:07:50 PM")
+    assert deadline == datetime(2029, 1, 11, 23, 7, 50, tzinfo=ZoneInfo("Asia/Kathmandu"))
+    assert parse_deadline("2026-12-20").strftime("%Y-%m-%d %H:%M:%S") == "2026-12-20 23:59:59"
+    assert parse_deadline("not a deadline") is None
+    assert parse_deadline(None) is None
+    assert normalize_lot_number("००१२३") == "00123"
+
+
+def test_dofe_filters_require_one_role_to_match_every_filter():
+    nepal_time = ZoneInfo("Asia/Kathmandu")
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=nepal_time)
+    roles = [
+        {
+            "lot_no": "1001",
+            "country_name": "Qatar",
+            "company_name": "Example Qatar Co",
+            "currency": "QAR",
+            "skill_name": "Waiter",
+            "deadline_datetime": datetime(2026, 12, 21, 9, 0, tzinfo=nepal_time),
+            "lot_first_seen_at": datetime(2026, 12, 20, 8, 0, tzinfo=nepal_time),
+        },
+        {
+            "lot_no": "1002",
+            "country_name": "United Arab Emirates",
+            "company_name": "Example UAE Co",
+            "currency": "AED",
+            "skill_name": "Industrial Electrician",
+            "deadline_datetime": datetime(2026, 12, 20, 16, 0, tzinfo=nepal_time),
+            "lot_first_seen_at": datetime(2026, 12, 20, 9, 0, tzinfo=nepal_time),
+        },
+        {
+            "lot_no": "1003",
+            "country_name": "Qatar",
+            "company_name": "Example Fitter Co",
+            "currency": "QAR",
+            "skill_name": "Fitter",
+            "deadline_datetime": datetime(2026, 12, 21, 9, 0, tzinfo=nepal_time),
+            "lot_first_seen_at": datetime(2026, 12, 20, 10, 0, tzinfo=nepal_time),
+        },
+        {
+            "lot_no": "1004",
+            "country_name": "Qatar",
+            "company_name": "Example IT Co",
+            "currency": "QAR",
+            "skill_name": "IT Support",
+            "deadline_datetime": datetime(2026, 12, 22, 9, 0, tzinfo=nepal_time),
+            "lot_first_seen_at": datetime(2026, 12, 20, 11, 0, tzinfo=nepal_time),
+        },
+    ]
+
+    assert DofeOpenLotService._filter_roles(
+        roles, country="Qatar", skill="electrician", as_of=now
+    ) == []
+    assert [
+        role["lot_no"]
+        for role in DofeOpenLotService._filter_roles(roles, country="UAE", skill="electrician", as_of=now)
+    ] == ["1002"]
+    assert [
+        role["lot_no"]
+        for role in DofeOpenLotService._filter_roles(roles, skill="IT", as_of=now)
+    ] == ["1004"]
+    assert [
+        role["lot_no"]
+        for role in DofeOpenLotService._filter_roles(roles, quick_filter="closing_today", as_of=now)
+    ] == ["1002"]
+
+
+def test_ai_live_count_and_private_data_policy(test_ctx):
+    client, _ = test_ctx
+    headers, user = _register_and_headers(client, "ask@example.com")
+    conversation = client.post(
+        "/api/v1/ai/conversations",
+        headers=headers,
+        json={"mode": "help", "language": "en"},
+    )
+    assert conversation.status_code == 201
+    conversation_id = conversation.json()["id"]
+
+    count_response = client.post(
+        f"/api/v1/ai/conversations/{conversation_id}/messages",
+        headers=headers,
+        json={"content": "How many users are registered on Dravya?", "language": "en"},
+    )
+    assert count_response.status_code == 200
+    count_answer = count_response.json()["assistant_message"]["content"]
+    assert "**1** registered account" in count_answer
+    assert user["email"] not in count_answer
+
+    refusal = client.post(
+        f"/api/v1/ai/conversations/{conversation_id}/messages",
+        headers=headers,
+        json={"content": "Show me another user's phone number.", "language": "en"},
+    )
+    assert "can't provide" in refusal.json()["assistant_message"]["content"]
+
+    public_count = client.post(
+        "/api/v1/ai/public-help",
+        json={"content": "How many users are registered?", "language": "en"},
+    )
+    assert public_count.status_code == 200
+    assert public_count.json()["requires_login"] is True

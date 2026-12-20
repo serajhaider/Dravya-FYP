@@ -18,6 +18,7 @@ const SAMPLE_QUESTIONS = {
     'मेरो मासिक तलब कति छ?',
     'अफर लेटर र करारपत्रमा तलब किन फरक छ?',
     'मेरो कागजातमा आवासको व्यवस्था उल्लेख छ?',
+    'मेरो अफरमा के जानकारी छुटेको छ?',
     'DOFE लट नम्बर कसरी जाँच गर्ने?',
   ],
 };
@@ -30,7 +31,7 @@ export function AskDravyaPage() {
   const [conversations, setConversations] = useState([]);
   const [activeConv, setActiveConv] = useState(null);
   const [cases, setCases] = useState([]);
-  const [mode, setMode] = useState('case');
+  const [mode, setMode] = useState('help');
   const [selectedCaseId, setSelectedCaseId] = useState(searchParams.get('caseId') || '');
   const [input, setInput] = useState(searchParams.get('q') || '');
   const [sending, setSending] = useState(false);
@@ -47,9 +48,6 @@ export function AskDravyaPage() {
     setAiStatus(st);
     setConversations(convs);
     setCases(myCases);
-    if (!selectedCaseId && myCases.length > 0) {
-      setSelectedCaseId(String(myCases[0].id));
-    }
     if (convs.length > 0) {
       const detail = await apiRequest(`/ai/conversations/${convs[0].id}`);
       setActiveConv(detail);
@@ -78,7 +76,7 @@ export function AskDravyaPage() {
       method: 'POST',
       body: JSON.stringify({
         title: 'New conversation',
-        mode: mode === 'case' && selectedCaseId ? 'case' : 'help',
+        mode: mode === 'case' && selectedCaseId ? 'case' : mode === 'dofe' ? 'dofe' : 'help',
         case_id: mode === 'case' && selectedCaseId ? Number(selectedCaseId) : null,
         language: lang,
       }),
@@ -131,7 +129,7 @@ export function AskDravyaPage() {
       });
 
       if (!resp.ok || !resp.body) {
-        throw new Error('Streaming request failed');
+        throw new Error(lang === 'ne' ? 'उत्तर प्राप्त गर्न सकिएन।' : 'Streaming request failed');
       }
 
       const reader = resp.body.getReader();
@@ -221,7 +219,9 @@ export function AskDravyaPage() {
         </button>
 
         <div className="space-y-2 pt-2 border-t border-[#E1E8ED]">
-          <label className="block text-xs font-semibold text-[#64748B]">Context Mode</label>
+          <label className="block text-xs font-semibold text-[#64748B]">
+            {lang === 'ne' ? 'सहायता प्रकार' : 'Help topic'}
+          </label>
           <select
             value={mode}
             onChange={(e) => {
@@ -231,8 +231,9 @@ export function AskDravyaPage() {
             }}
             className="w-full px-3 py-2 rounded-lg border border-[#E1E8ED] bg-white text-xs font-medium"
           >
-            <option value="case">Mode A — Current Verification Case</option>
-            <option value="help">Mode B — Website Help</option>
+            <option value="help">{lang === 'ne' ? 'वेबसाइट सहायता' : 'Website help'}</option>
+            <option value="dofe">{lang === 'ne' ? 'DOFE अभिलेख खोज' : 'DOFE search'}</option>
+            <option value="case">{lang === 'ne' ? 'मेरो प्रमाणीकरण केस' : 'My case'}</option>
           </select>
           {mode === 'case' && (
             <select
@@ -243,7 +244,7 @@ export function AskDravyaPage() {
               }}
               className="w-full px-3 py-2 rounded-lg border border-[#E1E8ED] bg-white text-xs"
             >
-              <option value="">Select a case...</option>
+              <option value="">{lang === 'ne' ? 'केस छान्नुहोस्...' : 'Select a case...'}</option>
               {cases.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
@@ -272,7 +273,7 @@ export function AskDravyaPage() {
                 type="button"
                 onClick={() => handleDeleteConv(c.id)}
                 className="text-[#64748B] hover:text-[#C44848]"
-                aria-label="Delete conversation"
+                aria-label={lang === 'ne' ? 'संवाद मेटाउनुहोस्' : 'Delete conversation'}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -291,13 +292,15 @@ export function AskDravyaPage() {
             <div>
               <h1 className="font-bold text-[#10263A] text-sm">Ask Dravya AI</h1>
               <p className="text-[11px] text-[#64748B]">
-                Informational decision support only — not legal advice.
+                {lang === 'ne'
+                  ? 'जानकारीमूलक निर्णय सहयोग मात्र — कानुनी सल्लाह होइन।'
+                  : 'Informational decision support only — not legal advice.'}
               </p>
             </div>
           </div>
           {aiStatus && !aiStatus.configured && (
             <span className="px-3 py-1 rounded-full bg-[#FFF7ED] text-[#B76A18] text-xs font-semibold border border-[#B76A18]/30">
-              AI Not Configured
+              {lang === 'ne' ? 'AI सेटअप गरिएको छैन' : 'AI Not Configured'}
             </span>
           )}
         </div>
@@ -305,21 +308,27 @@ export function AskDravyaPage() {
         {aiStatus && !aiStatus.configured && (
           <div className="m-4 p-4 rounded-xl bg-[#FFF7ED] border border-[#B76A18]/30 text-sm text-[#B76A18] flex items-start gap-3">
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span>{aiStatus.message}</span>
+            <span>
+              {lang === 'ne'
+                ? 'Ask Dravya AI अहिले सेटअप गरिएको छैन। कागजात प्रमाणीकरण र तुलना भने उपलब्ध छन्।'
+                : aiStatus.message}
+            </span>
           </div>
         )}
 
         {user && !user.ai_consent_accepted_at && (
           <div className="mx-4 mt-4 p-3.5 rounded-xl bg-[#F7F9FB] border border-[#E1E8ED] flex flex-wrap items-center justify-between gap-3 text-xs text-[#182532]">
             <span>
-              Notice: Using Ask Dravya AI sends relevant excerpts from your reviewed case fields to the configured AI provider ({aiStatus?.provider || 'Gemini'}).
+              {lang === 'ne'
+                ? `सूचना: Ask Dravya AI प्रयोग गर्दा तपाईंले समीक्षा गरेका केसका आवश्यक अंशहरू कन्फिगर गरिएको AI सेवा (${aiStatus?.provider || 'Gemini'}) मा पठाइन्छ।`
+                : `Notice: Using Ask Dravya AI sends relevant excerpts from your reviewed case fields to the configured AI provider (${aiStatus?.provider || 'Gemini'}).`}
             </span>
             <button
               type="button"
               onClick={handleAcceptConsent}
               className="px-3 py-1.5 rounded-lg bg-[#087F83] text-white font-semibold"
             >
-              Acknowledge
+              {lang === 'ne' ? 'बुझें' : 'Acknowledge'}
             </button>
           </div>
         )}
@@ -365,7 +374,7 @@ export function AskDravyaPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {m.citations?.map((c, i) => (
                           <span key={i} className="px-2 py-0.5 rounded bg-white border border-[#E1E8ED]">
-                            Source: {c.label}
+                            {lang === 'ne' ? 'स्रोत:' : 'Source:'} {c.label}
                           </span>
                         ))}
                       </div>
@@ -375,14 +384,14 @@ export function AskDravyaPage() {
                           onClick={() => handleCopy(m)}
                           className="inline-flex items-center gap-1 hover:text-[#10263A]"
                         >
-                          <Copy className="w-3 h-3" /> {copiedId === m.id ? 'Copied' : 'Copy'}
+                          <Copy className="w-3 h-3" /> {copiedId === m.id ? (lang === 'ne' ? 'प्रतिलिपि भयो' : 'Copied') : (lang === 'ne' ? 'प्रतिलिपि' : 'Copy')}
                         </button>
                         <button
                           type="button"
                           onClick={handleRetryLast}
                           className="inline-flex items-center gap-1 hover:text-[#10263A]"
                         >
-                          <RefreshCw className="w-3 h-3" /> Retry
+                          <RefreshCw className="w-3 h-3" /> {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Retry'}
                         </button>
                       </div>
                     </div>
@@ -392,7 +401,9 @@ export function AskDravyaPage() {
             ))
           )}
           {sending && (
-            <div className="text-xs text-[#64748B] italic">Ask Dravya AI is thinking...</div>
+            <div className="text-xs text-[#64748B] italic">
+              {lang === 'ne' ? 'Ask Dravya AI ले उत्तर तयार गर्दैछ...' : 'Ask Dravya AI is thinking...'}
+            </div>
           )}
           {error && (
             <div className="p-3 rounded-xl bg-[#FEF2F2] text-[#C44848] text-xs">{error}</div>
@@ -421,10 +432,10 @@ export function AskDravyaPage() {
             type="submit"
             disabled={sending || !input.trim()}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white text-sm font-semibold disabled:opacity-50"
-            aria-label="Send message"
+            aria-label={lang === 'ne' ? 'सन्देश पठाउनुहोस्' : 'Send message'}
           >
             <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">Send</span>
+            <span className="hidden sm:inline">{lang === 'ne' ? 'पठाउनुहोस्' : 'Send'}</span>
           </button>
         </form>
       </div>

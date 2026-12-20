@@ -69,9 +69,12 @@ describe('Dravya Bilingual Homepage & Checklist UI', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByText('Does your contract match your offer?')).toBeInTheDocument();
+    expect(screen.getByText('Check your offer.')).toBeInTheDocument();
+    expect(screen.getByText('Compare your contract.')).toBeInTheDocument();
+    expect(screen.getByText('Compare my pay')).toBeInTheDocument();
     fireEvent.click(screen.getByText('नेपाली'));
-    expect(screen.getByText('के अफर लेटर र करारपत्रका सर्तहरू मिल्छन्?')).toBeInTheDocument();
+    expect(screen.getByText('प्रस्तावपत्र जाँच्नुहोस्।')).toBeInTheDocument();
+    expect(screen.getByText('करारपत्रसँग दाँज्नुहोस्।')).toBeInTheDocument();
   });
 
   it('generates two questions when 7 of 9 checklist items are checked and preserves checks across language switch', () => {

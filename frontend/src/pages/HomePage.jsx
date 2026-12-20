@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { HeroSection } from '../components/home/HeroSection';
+import { SalaryComparisonSection } from '../components/home/SalaryComparisonSection';
 import { DofeSearchSection } from '../components/home/DofeSearchSection';
 import { HowItWorksSection } from '../components/home/HowItWorksSection';
 import { ExpenseCalculatorSection } from '../components/home/ExpenseCalculatorSection';
@@ -27,16 +28,14 @@ export function HomePage() {
 
   return (
     <div>
-      <HeroSection
-        onCheckDofeClick={scrollToAndFocusSearch}
-        onAddSalaryQuestion={handleAddSalaryQuestion}
-      />
+      <HeroSection onCheckDofeClick={scrollToAndFocusSearch} />
       <DofeSearchSection lotInputRef={lotInputRef} />
       <HowItWorksSection
         onFocusSearch={scrollToAndFocusSearch}
         onFocusExpense={() => scrollToSection('expense-calculator')}
         onFocusChecklist={() => scrollToSection('pre-departure-checklist')}
       />
+      <SalaryComparisonSection onAddSalaryQuestion={handleAddSalaryQuestion} />
       <ExpenseCalculatorSection />
       <ChecklistPreviewSection
         extraQuestions={extraQuestions}

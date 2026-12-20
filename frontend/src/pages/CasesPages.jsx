@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, FileText, PlusCircle, RotateCcw, Save, Search } from 'lucide-react';
 import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
 import { CaseSubNav } from '../components/CaseSubNav';
 import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 
 export function CasesListPage() {
@@ -117,7 +118,13 @@ export function CasesListPage() {
 
 export function CreateCasePage() {
   const { lang } = useI18n();
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const lotNo = searchParams.get('lot_no') || '';
+  const jobKey = searchParams.get('job_key') || '';
+  const draftKey = `dravya_case_draft_${user?.id || 'guest'}`;
+  const touchedKey = `${draftKey}_touched`;
   const [form, setForm] = useState({
     title: '',
     destination_country: '',
@@ -129,17 +136,103 @@ export function CreateCasePage() {
   });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [selectedJob, setSelectedJob] = useState(null);
+  const [createdCaseId, setCreatedCaseId] = useState(null);
+  const draftLoaded = useRef(false);
+  const touchedFields = useRef(new Set());
+
+  useEffect(() => {
+    let active = true;
+    refreshUser().catch(() => {
+      if (active) setError(lang === 'ne' ? 'तपाईंको प्रोफाइल लोड हुन सकेन।' : 'Could not refresh your profile.');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user || draftLoaded.current) return;
+    const saved = sessionStorage.getItem(draftKey);
+    if (saved) {
+      try {
+        setForm((current) => ({ ...current, ...JSON.parse(saved) }));
+        const savedTouched = JSON.parse(sessionStorage.getItem(touchedKey) || '[]');
+        if (Array.isArray(savedTouched)) touchedFields.current = new Set(savedTouched);
+      } catch {
+        sessionStorage.removeItem(draftKey);
+        sessionStorage.removeItem(touchedKey);
+      }
+    }
+    draftLoaded.current = true;
+  }, [user, draftKey]);
+
+  useEffect(() => {
+    if (draftLoaded.current) sessionStorage.setItem(draftKey, JSON.stringify(form));
+  }, [form, draftKey]);
+
+  useEffect(() => {
+    if (!lotNo || !jobKey || !draftLoaded.current) return;
+    let active = true;
+    apiRequest(`/references/${encodeURIComponent(lotNo)}`)
+      .then((detail) => {
+        const job = detail.jobs?.find((item) => item.job_key === jobKey);
+        if (!job) throw new Error(lang === 'ne' ? 'छानिएको पद अब उपलब्ध छैन।' : 'The selected DOFE role is no longer available.');
+        if (!active) return;
+        setSelectedJob(job);
+        const defaults = {
+          destination_country: job.country_name || detail.country_name || '',
+          job_position: job.skill_name || '',
+          employer_name: job.company_name || detail.company_name || '',
+          recruitment_agency: job.recruitment_agency || detail.recruitment_agency || '',
+          dofe_lot_no: detail.lot_no || lotNo,
+          title: `${job.skill_name || 'Employment'} - ${job.country_name || detail.country_name || 'Offer'}`,
+        };
+        setForm((current) => {
+          const next = { ...current };
+          Object.entries(defaults).forEach(([field, value]) => {
+            if (!touchedFields.current.has(field) && !current[field]) next[field] = value;
+          });
+          return next;
+        });
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lotNo, jobKey, lang, draftKey]);
+
+  const updateField = (field, value) => {
+    touchedFields.current.add(field);
+    sessionStorage.setItem(touchedKey, JSON.stringify([...touchedFields.current]));
+    setForm((current) => ({ ...current, [field]: value }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSaving(true);
     try {
-      const created = await apiRequest('/cases', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
-      navigate(`/cases/${created.id}/documents`);
+      let caseId = createdCaseId;
+      if (!caseId) {
+        const created = await apiRequest('/cases', {
+          method: 'POST',
+          body: JSON.stringify(form),
+        });
+        caseId = created.id;
+        setCreatedCaseId(caseId);
+      }
+      if (selectedJob && lotNo && jobKey) {
+        await apiRequest(`/cases/${caseId}/reference`, {
+          method: 'POST',
+          body: JSON.stringify({ lot_no: lotNo, job_key: jobKey }),
+        });
+      }
+      sessionStorage.removeItem(draftKey);
+      sessionStorage.removeItem(touchedKey);
+      navigate(`/cases/${caseId}/documents`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -154,75 +247,99 @@ export function CreateCasePage() {
           {lang === 'ne' ? 'नयाँ प्रमाणीकरण केस बनाउनुहोस्' : 'Create New Verification Case'}
         </h1>
         <p className="text-sm text-[#64748B] mt-1">
-          You can create a case even if you do not have a DOFE lot number yet. After saving, you will upload your documents.
+          {lang === 'ne'
+            ? 'DOFE लट नम्बर नभए पनि केस बनाउन सक्नुहुन्छ। केस सुरक्षित गरेपछि आफ्ना कागजात अपलोड गर्नुहोस्।'
+            : 'You can create a case even if you do not have a DOFE lot number yet. After saving, you will upload your documents.'}
         </p>
       </div>
+
+      {user && (
+        <section className="rounded-2xl border border-[#E1E8ED] bg-white p-4 shadow-sm" aria-label={lang === 'ne' ? 'तपाईंको प्रोफाइल विवरण' : 'Your profile details'}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#10263A]">{lang === 'ne' ? 'तपाईंको विवरण' : 'Your details'}</h2>
+              <p className="mt-1 text-xs text-[#64748B]">
+                {[user.full_name, user.email, user.phone_number, user.district].filter(Boolean).join(' · ') || (lang === 'ne' ? 'प्रोफाइल विवरण उपलब्ध छैन।' : 'No profile details available.')}
+              </p>
+            </div>
+            <Link to="/settings" className="text-xs font-semibold text-[#087F83] hover:underline">
+              {lang === 'ne' ? 'प्रोफाइल सम्पादन' : 'Edit profile'}
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {selectedJob && (
+        <div className="rounded-xl border border-[#0D7A7A]/25 bg-[#EAF7F4] p-3 text-sm text-[#0B5255]">
+          {lang === 'ne' ? 'छानिएको DOFE पद:' : 'Selected DOFE role:'} <strong>{selectedJob.skill_name}</strong> · {selectedJob.company_name || selectedJob.country_name}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-[#E1E8ED] p-6 space-y-4 shadow-sm">
         {error && <div className="p-3 rounded-lg bg-[#FEF2F2] text-[#C44848] text-sm">{error}</div>}
         <div>
-          <label className="block text-sm font-medium text-[#10263A] mb-1">Case Name *</label>
+          <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'केसको नाम *' : 'Case Name *'}</label>
           <input
             required
-            placeholder="e.g. Dubai Warehouse Helper Offer - Dec 2026"
+            placeholder={lang === 'ne' ? 'उदाहरण: दुबईको गोदाम सहायकको प्रस्ताव' : 'e.g. Dubai Warehouse Helper Offer - Dec 2026'}
             value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            onChange={(e) => updateField('title', e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
           />
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Destination Country</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'गन्तव्य देश' : 'Destination Country'}</label>
             <input
-              placeholder="e.g. UAE, Qatar, Malaysia"
+              placeholder={lang === 'ne' ? 'उदाहरण: युएई, कतार, मलेसिया' : 'e.g. UAE, Qatar, Malaysia'}
               value={form.destination_country}
-              onChange={(e) => setForm({ ...form, destination_country: e.target.value })}
+              onChange={(e) => updateField('destination_country', e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Job Position</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'कामको पद' : 'Job Position'}</label>
             <input
-              placeholder="e.g. General Helper"
+              placeholder={lang === 'ne' ? 'उदाहरण: सामान्य सहायक' : 'e.g. General Helper'}
               value={form.job_position}
-              onChange={(e) => setForm({ ...form, job_position: e.target.value })}
+              onChange={(e) => updateField('job_position', e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
             />
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Employer / Company</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'रोजगारदाता / कम्पनी' : 'Employer / Company'}</label>
             <input
               value={form.employer_name}
-              onChange={(e) => setForm({ ...form, employer_name: e.target.value })}
+              onChange={(e) => updateField('employer_name', e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Recruitment Agency</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'भर्ना एजेन्सी' : 'Recruitment Agency'}</label>
             <input
               value={form.recruitment_agency}
-              onChange={(e) => setForm({ ...form, recruitment_agency: e.target.value })}
+              onChange={(e) => updateField('recruitment_agency', e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
             />
           </div>
         </div>
         <div>
-          <label className="block text-sm font-medium text-[#10263A] mb-1">DOFE Lot Number (Optional)</label>
+          <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'DOFE लट नम्बर (ऐच्छिक)' : 'DOFE Lot Number (Optional)'}</label>
           <input
             placeholder="e.g. 245891"
             value={form.dofe_lot_no}
-            onChange={(e) => setForm({ ...form, dofe_lot_no: e.target.value })}
+            onChange={(e) => updateField('dofe_lot_no', e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-[#10263A] mb-1">Additional Notes</label>
+          <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'थप टिप्पणी' : 'Additional Notes'}</label>
           <textarea
             rows={3}
             value={form.notes}
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            onChange={(e) => updateField('notes', e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
           />
         </div>
@@ -231,8 +348,25 @@ export function CreateCasePage() {
           disabled={saving}
           className="px-6 py-3 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white font-semibold disabled:opacity-60"
         >
-          {saving ? 'Creating...' : 'Create Case & Upload Documents'}
+          {saving
+            ? lang === 'ne' ? 'बनाउँदैछ...' : 'Creating...'
+            : createdCaseId
+              ? lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Retry and continue'
+              : lang === 'ne' ? 'केस बनाउनुहोस् र कागजात अपलोड गर्नुहोस्' : 'Create Case & Upload Documents'}
         </button>
+        {createdCaseId && selectedJob && (
+          <button
+            type="button"
+            onClick={() => {
+              sessionStorage.removeItem(draftKey);
+              sessionStorage.removeItem(touchedKey);
+              navigate(`/cases/${createdCaseId}/documents`);
+            }}
+            className="ml-3 text-sm font-semibold text-[#64748B] underline"
+          >
+            {lang === 'ne' ? 'DOFE लट नजोडी अघि बढ्नुहोस्' : 'Continue without linking the DOFE lot'}
+          </button>
+        )}
       </form>
     </div>
   );

@@ -45,6 +45,9 @@ function AuthDivider({ label }) {
 
 export function LoginPage() {
   const { t } = useI18n();
+  const [params] = useSearchParams();
+  const next = params.get('next');
+  const registerLink = next ? `/register?next=${encodeURIComponent(next)}` : '/register';
   const [error, setError] = useState('');
 
   return (
@@ -60,7 +63,7 @@ export function LoginPage() {
         <GoogleLoginButton onError={setError} />
         <p className="auth-switch">
           {t.auth?.noAccount || "Don't have an account?"}{' '}
-          <Link to="/register">{t.auth?.registerLink || t.nav.getStarted}</Link>
+          <Link to={registerLink}>{t.auth?.registerLink || t.nav.getStarted}</Link>
         </p>
       </div>
     </AuthCard>
@@ -69,6 +72,9 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const { t } = useI18n();
+  const [params] = useSearchParams();
+  const next = params.get('next');
+  const loginLink = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
   const [error, setError] = useState('');
 
   return (
@@ -84,7 +90,7 @@ export function RegisterPage() {
         <GoogleLoginButton onError={setError} />
         <p className="auth-switch">
           {t.auth?.haveAccount || 'Already have an account?'}{' '}
-          <Link to="/login">{t.nav.login}</Link>
+          <Link to={loginLink}>{t.nav.login}</Link>
         </p>
       </div>
     </AuthCard>
