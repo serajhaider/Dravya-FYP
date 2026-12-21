@@ -1,5 +1,5 @@
 from typing import Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db, get_dofe_db
@@ -17,6 +17,7 @@ def health_check():
 
 @router.get("/references")
 def search_references(
+    response: Response,
     lot_no: Optional[str] = None,
     country: Optional[str] = None,
     company: Optional[str] = None,
@@ -25,9 +26,18 @@ def search_references(
     agency: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(12, ge=1, le=50),
-    quick_filter: Literal["all", "added_today", "closing_today", "closing_tomorrow"] = "all",
+    quick_filter: Literal[
+        "all",
+        "valid",
+        "latest",
+        "added_today",
+        "closing_today",
+        "closing_tomorrow",
+        "unknown",
+    ] = "all",
     dofe_db: Session = Depends(get_dofe_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     result = DofeOpenLotService.search_lots(
         db=dofe_db,
         lot_no=lot_no,
@@ -49,7 +59,10 @@ def search_references(
 
 
 @router.get("/references/options")
-def get_reference_search_options(dofe_db: Session = Depends(get_dofe_db)):
+def get_reference_search_options(
+    response: Response, dofe_db: Session = Depends(get_dofe_db)
+):
+    response.headers["Cache-Control"] = "no-store"
     result = DofeOpenLotService.get_search_options(dofe_db)
     if not result.get("db_available"):
         raise HTTPException(
@@ -60,7 +73,10 @@ def get_reference_search_options(dofe_db: Session = Depends(get_dofe_db)):
 
 
 @router.get("/references/{lot_no}")
-def get_reference_detail(lot_no: str, dofe_db: Session = Depends(get_dofe_db)):
+def get_reference_detail(
+    lot_no: str, response: Response, dofe_db: Session = Depends(get_dofe_db)
+):
+    response.headers["Cache-Control"] = "no-store"
     detail = DofeOpenLotService.get_lot_detail(dofe_db, lot_no, include_raw=False)
     if not detail.get("db_available"):
         raise HTTPException(

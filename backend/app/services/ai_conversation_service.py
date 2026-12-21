@@ -46,8 +46,7 @@ def _build_system_prompt(language: str, mode: str, context_text: str) -> str:
 
 
 def _clean_public_text(value: Any) -> str:
-    cleaned = html.escape(re.sub(r"[\r\n\t]+", " ", str(value or "")).strip())[:180]
-    return re.sub(r"([\\`*_{}\[\]()#+.!|>~-])", r"\\\1", cleaned)
+    return html.unescape(re.sub(r"[\r\n\t]+", " ", str(value or "")).strip())[:180]
 
 
 def _private_case_request(prompt: str) -> bool:
@@ -74,6 +73,207 @@ def _other_user_private_request(prompt: str) -> bool:
         "अर्को प्रयोगकर्ताको", "user list", "list of users", "all registered users",
     )
     return any(marker in lowered or marker in prompt for marker in markers)
+
+
+def _normalized_search_text(prompt: str) -> str:
+    nepali_digits = str.maketrans("०१२३४५६७८९", "0123456789")
+    text = prompt.translate(nepali_digits).casefold()
+    return re.sub(r"[^\w\s]", " ", text).strip()
+
+
+def _extract_country(prompt: str) -> Optional[str]:
+    text = _normalized_search_text(prompt)
+    countries = {
+        "Qatar": ("qatar", "कतार", "katar"),
+        "United Arab Emirates": ("united arab emirates", "uae", "emirates", "युएई", "दुबई"),
+        "Saudi Arabia": ("saudi arabia", "saudi", "ksa", "साउदी"),
+        "Kuwait": ("kuwait", "कुवेत", "kuwait"),
+        "Malaysia": ("malaysia", "मलेसिया", "malaysia"),
+        "Oman": ("oman", "ओमान", "oman"),
+        "Japan": ("japan", "जापान", "japan"),
+        "South Korea": ("south korea", "korea", "कोरिया"),
+        "Bahrain": ("bahrain", "बहराइन"),
+        "Cyprus": ("cyprus", "साइप्रस"),
+        "Romania": ("romania", "रोमानिया"),
+    }
+    for country, aliases in countries.items():
+        if any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", text) for alias in aliases):
+            return country
+    return None
+
+
+def _extract_skill(prompt: str) -> Optional[str]:
+    text = _normalized_search_text(prompt)
+    skill_aliases = {
+        "electrician": ("electrician", "electrical", "electric", "विद्युत", "बिजुली", "bijuli", "bidhyut", "vidyut"),
+        "medical": ("medical", "nurse", "pharmacist", "healthcare", "health care", "स्वास्थ्य", "चिकित्सा"),
+        "it": ("information technology", "software developer", "computer operator", "it jobs", "it work", "सूचना प्रविधि"),
+        "construction": ("construction", "mason", "carpenter", "plumber", "welder", "निर्माण"),
+        "hospitality": ("hospitality", "waiter", "chef", "housekeeping", "आतिथ्य"),
+        "driving": ("driver", "driving", "चालक", "सवारी"),
+    }
+    for category, aliases in skill_aliases.items():
+        if any(alias in text for alias in aliases):
+            return category
+    return None
+
+
+def _latest_dofe_search(conversation: AiConversation) -> Optional[dict[str, Any]]:
+    for message in reversed(conversation.messages):
+        if message.role != "assistant":
+            continue
+        for citation in reversed(message.citations_json or []):
+            if citation.get("type") == "dofe_search":
+                return citation
+    return None
+
+
+def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    text = _normalized_search_text(prompt)
+    raw = prompt.casefold().strip()
+    view_all = any(term in text for term in ("view all results", "show all results", "all results", "सबै नतिजा"))
+    next_page = text in {"next", "next page", "more", "show more", "थप देखाउनुहोस्", "अरू"}
+    previous_page = text in {"previous", "previous page", "back", "अघिल्लो"}
+    clear_filters = text in {"clear filters", "clear filter", "reset filters", "clear search", "फिल्टर हटाउनुहोस्"}
+    country = _extract_country(prompt)
+    skill = _extract_skill(prompt)
+    is_not_expired = bool(re.search(r"\b(?:not expired|unexpired|non expired|not past)\b", text))
+    asks_expired = bool(re.search(r"\b(?:expired|past deadline|passed deadline|past the deadline)\b", text)) or any(
+        phrase in raw for phrase in ("म्याद सक", "myad sake", "myad sak")
+    )
+    asks_unknown = bool(
+        re.search(r"\b(?:unknown|unverified|unconfirmed)\s+(?:deadline|date|lot|record|reference)s?\b", text)
+        or re.search(r"\b(?:deadline|date)s?\s+(?:is\s+)?(?:unknown|unverified|unconfirmed)\b", text)
+        or any(phrase in raw for phrase in ("म्याद पुष्टि नभ", "अपुष्ट म्याद", "म्याद थाहा नभ"))
+    )
+    asks_valid = bool(re.search(r"\b(?:valid|validate|unexpired|remaining deadline)\b", text)) or any(
+        phrase in raw for phrase in ("म्याद बाँकी", "myad baki")
+    )
+    asks_total_records = bool(
+        re.search(r"\b(?:total|collected|stored|database|all)\b", text)
+        and re.search(r"\b(?:dofe|lots?|records?|references?|jobs?)\b", text)
+    ) or any(phrase in raw for phrase in ("कुल संकलित", "जम्मा लट", "संकलित अभिलेख"))
+    asks_officially_open = ("official" in text or "officially" in text or "आधिकारिक" in raw) and any(
+        term in text for term in ("open", "closed", "status", "खुला", "बन्द")
+    )
+    asks_published = ("published today" in text or "official publication today" in text or "आज प्रकाशित" in raw)
+    asks_added_today = (
+        any(
+            phrase in text
+            for phrase in ("added today", "new today", "collected today", "today added")
+        )
+        or bool(
+            re.search(
+                r"\b(?:added|collected|discovered|new)\b.{0,40}\btoday\b", text
+            )
+        )
+        or any(phrase in raw for phrase in ("आज थप", "aaja ko naya", "aaja thap"))
+    )
+    asks_closing_tomorrow = (
+        ("tomorrow" in text or "भोलि" in raw or "bholi" in raw)
+        and any(term in text or term in raw for term in ("deadline", "closing", "expire", "म्याद", "myad"))
+    )
+    asks_closing_today = (
+        ("today" in text or "आज" in raw or "aaja" in raw)
+        and any(term in text or term in raw for term in ("deadline", "closing", "expire", "म्याद", "myad"))
+    )
+    asks_latest = any(term in text for term in ("latest", "new list", "new lots", "recently added", "new dofe")) or any(
+        phrase in raw for phrase in ("नयाँ लट", "naya lot", "naya dofe")
+    )
+    asks_search = bool(
+        re.search(r"\b(?:show|give|find|search|list|how many|count|details|tell me|only|what about|which)\b", text)
+        or asks_total_records
+        or asks_unknown
+        or any(phrase in raw for phrase in ("देखाउनुहोस्", "खोज्नुहोस्", "कति वटा", "मात्र", "मात्रै", "dekhaunu", "dekhau", "dekhana", "kati"))
+        or (
+            any(term in text for term in ("valid", "validate", "expired", "latest", "new", "closing", "deadline"))
+            and any(term in text for term in ("dofe", "lot", "job", "jobs"))
+        )
+    )
+    lot_number_match = re.search(r"\b(?:lot\s*(?:no|number)?\s*#?\s*)([0-9]{3,})\b", text)
+    asks_lot = bool(lot_number_match and asks_search)
+    narrowing_request = (
+        text.startswith(("only ", "what about "))
+        or any(phrase in raw for phrase in ("केवल", "मात्र", "मात्रै", "ko matra"))
+    )
+    is_follow_up = bool(
+        view_all or next_page or previous_page or clear_filters
+        or (narrowing_request and (country or skill))
+    )
+    has_dofe_query = asks_search and (
+        any(term in text for term in ("dofe", "lot", "lots", "job", "jobs", "employment", "vacanc", "record", "records", "reference", "references"))
+        or any(term in raw for term in ("लट", "जागिर", "रोजगारी", "अवसर"))
+        or asks_officially_open
+        or asks_total_records
+    )
+    has_direct_filter_search = bool(
+        (country or skill)
+        and any(term in text for term in ("job", "jobs", "lot", "lots", "dofe", "काम", "रोजगारी"))
+        and not narrowing_request
+    )
+    if not has_dofe_query and not has_direct_filter_search and not is_follow_up:
+        return None
+
+    if asks_officially_open:
+        category = "official_status"
+    elif asks_published:
+        category = "published_today"
+    elif asks_closing_tomorrow:
+        category = "closing_tomorrow"
+    elif asks_closing_today:
+        category = "closing_today"
+    elif asks_expired and not is_not_expired:
+        category = "expired"
+    elif asks_unknown:
+        category = "unknown"
+    elif is_not_expired or asks_valid:
+        category = "valid"
+    elif asks_added_today:
+        category = "added_today"
+    elif asks_latest:
+        category = "latest"
+    elif asks_total_records:
+        category = "total"
+    elif asks_lot:
+        category = (previous or {}).get("filters", {}).get("quick_filter", "valid")
+    elif is_follow_up:
+        category = (previous or {}).get("filters", {}).get("quick_filter", "valid")
+    else:
+        category = "valid"
+
+    count_request = bool(
+        re.search(r"\b(?:how many|count)\b", text)
+        or ("कति" in raw and any(term in raw for term in ("लट", "जागिर", "रोजगारी")))
+    )
+    return {
+        "category": category,
+        "country": country,
+        "skill": skill,
+        "lot_no": lot_number_match.group(1) if lot_number_match else None,
+        "count": count_request,
+        "view_all": view_all,
+        "next_page": next_page,
+        "previous_page": previous_page,
+        "clear_filters": clear_filters,
+        "follow_up": is_follow_up,
+    }
+
+
+def _merge_dofe_filters(
+    intent: dict[str, Any], previous_search: Optional[dict[str, Any]]
+) -> tuple[str, dict[str, Optional[str]]]:
+    previous_filters = (previous_search or {}).get("filters", {})
+    category = "valid" if intent["clear_filters"] else intent["category"]
+    filters: dict[str, Optional[str]] = {
+        "quick_filter": category,
+        "country": None if intent["clear_filters"] else intent["country"] or previous_filters.get("country"),
+        "skill": None if intent["clear_filters"] else intent["skill"] or previous_filters.get("skill"),
+        "company": None if intent["clear_filters"] else previous_filters.get("company"),
+        "currency": None if intent["clear_filters"] else previous_filters.get("currency"),
+        "agency": None if intent["clear_filters"] else previous_filters.get("agency"),
+        "lot_no": intent["lot_no"] or (None if intent["clear_filters"] else previous_filters.get("lot_no")),
+    }
+    return category, filters
 
 
 def _get_contract_salary_answer(db: Session, user: User, case_id: int, language: str) -> dict[str, Any]:
@@ -192,167 +392,297 @@ def _structured_reply(
         )
         return {"content": answer, "citations": [{"type": "aggregate", "label": "Registered-account total"}]}
 
-    last_search = next(
-        (
-            citation
-            for message in reversed(conversation.messages)
-            if message.role == "assistant"
-            for citation in (message.citations_json or [])
-            if citation.get("type") == "dofe_search"
-        ),
-        None,
-    )
-    follow_up = (
-        lowered.strip() in {"next", "more", "next page", "show more", "अरू", "अर्को"}
-        or lowered.strip().startswith(("next ", "more "))
-        or "only in" in lowered
-        or "केवल" in prompt
-    )
-    previous_filters = (last_search or {}).get("filters", {}) if follow_up else {}
-    next_page = (
-        lowered.strip() in {"next", "more", "next page", "show more", "अरू", "अर्को"}
-        or lowered.strip().startswith(("next ", "more "))
-        or "show more" in lowered
-    )
-    lot_words = ("lot", "lots", "dofe", "job", "jobs", "लट", "अभिलेख", "जागिर")
-    is_search_request = any(word in lowered or word in prompt for word in lot_words) or bool(last_search and follow_up)
-    if not is_search_request:
+    previous_search = _latest_dofe_search(conversation)
+    intent = _dofe_intent(prompt, previous_search)
+    if intent is None:
+        greeting = _normalized_search_text(prompt)
+        if greeting in {"hello", "hi", "hey", "नमस्ते", "नमस्कार"}:
+            return {
+                "content": "नमस्ते! म तपाईंलाई कसरी सहयोग गर्न सक्छु?" if language == "ne" else "Hello! How can I help you today?",
+                "citations": [],
+            }
         return None
 
-    added_today = any(word in lowered for word in ("added today", "new today", "added to dravya")) or "आज थपिएका" in prompt
-    closing_today = ("today" in lowered or "आज" in prompt) and any(
-        word in lowered or word in prompt for word in ("closing", "close", "expire", "deadline", "म्याद")
+    if intent["category"] == "total":
+        if dofe_db is None:
+            return {
+                "content": (
+                    "अहिले DOFE संकलनको गणना उपलब्ध छैन। कृपया पछि फेरि प्रयास गर्नुहोस्।"
+                    if language == "ne"
+                    else "DOFE collection counts are unavailable right now. Please try again."
+                ),
+                "citations": [],
+            }
+        counts = DofeOpenLotService.get_record_counts(dofe_db)
+        if not counts.get("db_available"):
+            return {
+                "content": (
+                    "अहिले DOFE संकलनको गणना उपलब्ध छैन। कृपया पछि फेरि प्रयास गर्नुहोस्।"
+                    if language == "ne"
+                    else "DOFE collection counts are unavailable right now. Please try again."
+                ),
+                "citations": [],
+            }
+        if language == "ne":
+            content = (
+                f"DOFE डेटाबेसमा **{counts['total_collected_rows']:,}** संकलित पङ्क्ति छन्। "
+                f"तीमध्ये **{counts['latest_role_records']:,}** हालका पद-अभिलेख र "
+                f"**{counts['total_lots']:,}** छुट्टाछुट्टै लट छन्। "
+                f"हाल पुष्टि भएका बाँकी म्याद भएका लट **{counts['verified_current_lots']:,}**, "
+                f"पुष्टि भएका म्याद सकिएका लट **{counts['lots_by_deadline_status']['expired']:,}**, "
+                f"र म्याद पुष्टि नभएका लट **{counts['lots_by_deadline_status']['unknown']:,}** छन्। "
+                "संकलित अभिलेख आफैंमा हाल उपलब्ध रोजगारीको प्रमाण होइन।"
+            )
+        else:
+            content = (
+                f"The DOFE database contains **{counts['total_collected_rows']:,}** collected rows: "
+                f"**{counts['latest_role_records']:,}** latest role records across "
+                f"**{counts['total_lots']:,}** distinct lots. "
+                f"**{counts['verified_current_lots']:,}** lots have confirmed remaining deadlines, "
+                f"**{counts['lots_by_deadline_status']['expired']:,}** are confirmed expired, and "
+                f"**{counts['lots_by_deadline_status']['unknown']:,}** have unverified deadlines. "
+                "Collected references alone do not prove a vacancy is currently available."
+            )
+        return {
+            "content": content,
+            "citations": [{
+                "type": "dofe_summary",
+                "label": "Live read-only DOFE collection counts",
+                "counts": counts,
+            }],
+        }
+
+    if intent["category"] == "official_status":
+        return {
+            "content": (
+                "हालको आधिकारिक भर्ना स्थिति पुष्टि गर्न सकिएन। म्याद बाँकी रहेका वा म्याद सकिएका लट हेर्न सक्नुहुन्छ।"
+                if language == "ne"
+                else "Current official recruitment status is unavailable. You can view lots with remaining deadlines or expired lots."
+            ),
+            "citations": [
+                {
+                    "type": "dofe_actions",
+                    "label": "Deadline-based DOFE searches",
+                    "actions": [
+                        {"label": "म्याद बाँकी रहेका लट" if language == "ne" else "View valid lots", "href": "/references?quick_filter=valid"},
+                        {"label": "म्याद सकिएका लट" if language == "ne" else "View expired lots", "href": "/ai?archive=expired"},
+                    ],
+                }
+            ],
+        }
+
+    if intent["category"] == "published_today":
+        return {
+            "content": (
+                "आधिकारिक प्रकाशन मिति संकलित अभिलेखमा उपलब्ध छैन। आज द्रव्यमा पहिलोपटक थपिएका लट छुट्टै हेर्न सक्नुहुन्छ।"
+                if language == "ne"
+                else "The collected records do not include a verified publication date. You can view lots first added to Dravya today."
+            ),
+            "citations": [
+                {
+                    "type": "dofe_actions",
+                    "label": "Publication-date limitation",
+                    "actions": [
+                        {"label": "आज थपिएका लट" if language == "ne" else "View added today", "href": "/references?quick_filter=added_today"},
+                    ],
+                }
+            ],
+        }
+
+    if intent["follow_up"] and not previous_search:
+        return {
+            "content": (
+                "कुन DOFE नतिजाबारे थप खोज्न चाहनुहुन्छ?"
+                if language == "ne"
+                else "Which DOFE results would you like to continue searching?"
+            ),
+            "citations": [],
+        }
+
+    category, filters = _merge_dofe_filters(intent, previous_search)
+    if intent["clear_filters"]:
+        page = 1
+    elif intent["next_page"]:
+        page = int((previous_search or {}).get("page", 1)) + 1
+    elif intent["previous_page"]:
+        page = max(1, int((previous_search or {}).get("page", 1)) - 1)
+    else:
+        page = 1
+
+    from urllib.parse import urlencode
+
+    public_filter = category != "expired"
+    browse_params = {key: value for key, value in filters.items() if value}
+    browse_params["page"] = "1"
+    browse_url = (
+        "/references?" + urlencode(browse_params)
+        if public_filter
+        else "/ai?" + urlencode({"archive": "expired", **{key: value for key, value in filters.items() if key != "quick_filter" and value}})
     )
-    closing_tomorrow = ("tomorrow" in lowered or "भोलि" in prompt) and any(
-        word in lowered or word in prompt for word in ("closing", "close", "expire", "deadline", "म्याद")
-    )
-    quick_filter = (
-        "added_today" if added_today else
-        "closing_today" if closing_today else
-        "closing_tomorrow" if closing_tomorrow else
-        previous_filters.get("quick_filter", "all")
-    )
-    country = previous_filters.get("country")
-    for candidate, aliases in {
-        "Qatar": ("qatar", "कतार"),
-        "United Arab Emirates": ("united arab emirates", "uae", "युएई"),
-        "Saudi Arabia": ("saudi arabia", "saudi", "साउदी"),
-        "Kuwait": ("kuwait", "कुवेत"),
-        "Malaysia": ("malaysia", "मलेसिया"),
-    }.items():
-        if any(alias in lowered or alias in prompt for alias in aliases):
-            country = candidate
-            break
-    skill = previous_filters.get("skill")
-    for candidate, aliases in {
-        "electrician": ("electrician", "electrical", "विद्युत्", "बिजुली"),
-        "medical": ("nurse", "medical", "healthcare", "स्वास्थ्य"),
-        "it": ("information technology", "software developer", "computer operator", "सूचना प्रविधि"),
-        "construction": ("mason", "carpenter", "plumber", "welder", "निर्माण"),
-        "hospitality": ("waiter", "chef", "hospitality", "आतिथ्य"),
-    }.items():
-        if any(alias in lowered or alias in prompt for alias in aliases):
-            skill = candidate
-            break
+    if intent["view_all"]:
+        return {
+            "content": (
+                "यहाँ तपाईंका सबै मिल्ने नतिजा हेर्नुहोस्।"
+                if language == "ne"
+                else "Open the complete matching DOFE results."
+            ),
+            "citations": [
+                {
+                    "type": "dofe_actions",
+                    "label": "Filtered DOFE results",
+                    "actions": [
+                        {"label": "सबै नतिजा हेर्नुहोस्" if language == "ne" else "View all results", "href": browse_url},
+                    ],
+                }
+            ],
+        }
 
     if dofe_db is None:
         return {
-            "content": (
-                "अहिले DOFE अभिलेख खोज्न सकिएन। कृपया पछि फेरि प्रयास गर्नुहोस्।"
-                if language == "ne"
-                else "I could not reach the DOFE reference search just now. Please try again."
-            ),
+            "content": "अहिले DOFE अभिलेख खोज्न सकिएन। फेरि प्रयास गर्नुहोस्।" if language == "ne" else "DOFE records are unavailable right now. Please try again.",
             "citations": [],
         }
 
     try:
-        page = int((last_search or {}).get("page", 1)) + (1 if next_page else 0) if follow_up else 1
         result = DofeOpenLotService.search_lots(
             dofe_db,
-            country=country,
-            skill=skill,
+            lot_no=filters["lot_no"],
+            country=filters["country"],
+            company=filters["company"],
+            skill=filters["skill"],
+            currency=filters["currency"],
+            agency=filters["agency"],
             page=page,
             page_size=5,
-            quick_filter=quick_filter,
+            quick_filter=category,
         )
-    except SQLAlchemyError as exc:
+    except (SQLAlchemyError, ValueError) as exc:
         logger.warning("DOFE search for Ask Dravya failed (%s).", type(exc).__name__)
         result = {"db_available": False}
     if not result.get("db_available"):
         return {
-            "content": (
-                "अहिले DOFE अभिलेख उपलब्ध छैन। कृपया पछि फेरि प्रयास गर्नुहोस्।"
-                if language == "ne"
-                else "DOFE reference records are temporarily unavailable. Please try again."
-            ),
+            "content": "अहिले DOFE अभिलेख उपलब्ध छैन। फेरि प्रयास गर्नुहोस्।" if language == "ne" else "DOFE records are temporarily unavailable. Please try again.",
             "citations": [],
         }
 
-    total = result["total"]
-    filter_values = {"quick_filter": quick_filter}
-    if country:
-        filter_values["country"] = country
-    if skill:
-        filter_values["skill"] = skill
-    from urllib.parse import quote, urlencode
-    browse_url = "/references?" + urlencode(filter_values)
-    disclaimer = (
-        "संकलनमा हालको DOFE खुला/बन्द स्थिति उपलब्ध छैन; आधिकारिक पोर्टलमा पुष्टि गर्नुहोस्।"
-        if language == "ne"
-        else "The collection does not include current DOFE open/closed status; confirm on the official portal."
+    recent_fallback = result.get("recent_fallback") or {}
+    active_filters = {key: value for key, value in filters.items() if value}
+    browse_params = {**active_filters, "page": "1"}
+    browse_url = (
+        "/references?" + urlencode(browse_params)
+        if category != "expired"
+        else "/ai?" + urlencode({"archive": "expired", **{key: value for key, value in active_filters.items() if key != "quick_filter"}})
     )
-    if total == 0:
-        content = (
-            f"यो खोजीसँग मिल्ने म्याद बाँकी भएका लट भेटिएनन्। {disclaimer}\n\n[सबै अभिलेख हेर्नुहोस्]({browse_url})"
-            if language == "ne"
-            else f"No deadline-eligible lots match those filters. {disclaimer}\n\n[View all matching results]({browse_url})"
-        )
-    else:
-        heading = (
-            f"संकलित म्यादअनुसार **{total}** वटा लट मिल्छन्। {disclaimer}"
-            if language == "ne"
-            else f"**{total}** lots match the collected deadlines. {disclaimer}"
-        )
-        lines = [heading]
-        for lot in result["items"]:
-            country_text = _clean_public_text(lot.get("country_name"))
-            employer = _clean_public_text(lot.get("company_name") or "Employer not listed")
-            lot_id = _clean_public_text(lot["lot_no"])
-            lines.append(
-                f"- [Lot #{lot_id}](/references/{quote(str(lot['lot_no']), safe='')}) · {country_text} · {employer}"
+    actions = []
+    if page > 1:
+        previous_params = {**active_filters, "page": str(page - 1)}
+        actions.append({
+            "label": "अघिल्लो" if language == "ne" else "Previous",
+            "href": ("/references?" + urlencode(previous_params)) if category != "expired" else ("/ai?" + urlencode({"archive": "expired", **{key: value for key, value in previous_params.items() if key != "quick_filter"}})),
+        })
+    if page * result["page_size"] < result["total"]:
+        next_params = {**active_filters, "page": str(page + 1)}
+        actions.append({
+            "label": "थप देखाउनुहोस्" if language == "ne" else "Show more",
+            "href": ("/references?" + urlencode(next_params)) if category != "expired" else ("/ai?" + urlencode({"archive": "expired", **{key: value for key, value in next_params.items() if key != "quick_filter"}})),
+        })
+    if result["total"]:
+        actions.append({"label": "सबै नतिजा हेर्नुहोस्" if language == "ne" else "View all results", "href": browse_url})
+    elif recent_fallback.get("total", 0):
+        recent_params = {**active_filters, "quick_filter": "latest", "page": "1"}
+        actions.append({
+            "label": "हालै थपिएका सन्दर्भ हेर्नुहोस्" if language == "ne" else "View recently added references",
+            "href": "/references?" + urlencode(recent_params),
+        })
+
+    total = result["total"]
+    if intent["count"]:
+        if category == "expired":
+            content = (
+                f"पुष्टि भएका म्याद सकिएका {total} वटा लटमा {result['total_roles']} पद-अभिलेख भेटिए।"
+                if language == "ne"
+                else f"{total} lots ({result['total_roles']} latest role records) have confirmed expired deadlines."
             )
-            for role in lot["jobs"][:2]:
-                salary = " ".join(
-                    part for part in (
-                        _clean_public_text(role.get("skill_name")),
-                        _clean_public_text(role.get("salary_text")),
-                        _clean_public_text(role.get("currency")),
-                    ) if part
-                )
-                deadline = role.get("deadline_at")
-                if deadline:
-                    from datetime import datetime
-                    from zoneinfo import ZoneInfo
-                    deadline_text = datetime.fromisoformat(deadline).astimezone(ZoneInfo("Asia/Kathmandu")).strftime("%Y-%m-%d %H:%M Nepal time")
-                else:
-                    deadline_text = "unknown"
-                lines.append(f"  - {salary} · deadline {deadline_text}")
-        lines.append(
-            f"[अरू नतिजा हेर्नुहोस्]({browse_url})"
+        elif category == "unknown":
+            content = (
+                f"{total} वटा लटमा {result['total_roles']} पद-अभिलेखको आवेदन म्याद पुष्टि भएको छैन।"
+                if language == "ne"
+                else f"{total} lots ({result['total_roles']} latest role records) have unverified application deadlines."
+            )
+        else:
+            content = (
+                f"पुष्टि भएका बाँकी म्याद भएका {total} वटा लटमा {result['total_roles']} पद-अभिलेख भेटिए।"
+                if language == "ne"
+                else f"{total} lots ({result['total_roles']} latest role records) have confirmed remaining deadlines."
+            )
+    elif intent["clear_filters"]:
+        content = "फिल्टर हटाइयो। यहाँ म्याद बाँकी रहेका लट छन्।" if language == "ne" else "Filters cleared. Here are lots with confirmed remaining deadlines."
+    elif total == 0:
+        if category == "expired":
+            unknown_count = result["eligibility"]["exclusions"].get("unknown_deadline", 0)
+            content = (
+                f"पुष्टि भएका म्यादमध्ये सकिएका लट भेटिएनन्। {unknown_count} पदको म्याद पुष्टि गर्न सकिएन।"
+                if language == "ne"
+                else f"No expired lots were found among records with confirmed deadlines. {unknown_count} role deadlines could not be verified."
+            )
+        elif category == "unknown":
+            content = "पुष्टि नभएको म्यादका अभिलेख भेटिएनन्।" if language == "ne" else "No references with unverified deadlines matched these filters."
+        elif category in ("latest", "added_today"):
+            content = "यी सर्तसँग मिल्ने नयाँ संकलित अभिलेख भेटिएनन्।" if language == "ne" else "No newly discovered references matched these filters."
+        elif category == "published_today":
+            content = "आधिकारिक प्रकाशन मिति उपलब्ध छैन।" if language == "ne" else "Verified publication dates are unavailable."
+        elif recent_fallback.get("total", 0):
+            recent_total = recent_fallback["total"]
+            content = (
+                f"पुष्टि भएको बाँकी म्याद भएका लट भेटिएनन्। {recent_total} वटा हालै भेटिएका सन्दर्भ छन्, तर तिनलाई उपलब्ध रोजगारी पुष्टि गर्न सकिएको छैन।"
+                if language == "ne"
+                else f"No lots have verified remaining deadlines. There are {recent_total} recently discovered references, but they are not confirmed available vacancies."
+            )
+        else:
+            unknown_count = result["eligibility"]["exclusions"].get("unknown_deadline", 0)
+            content = (
+                f"यी सर्तसँग मिल्ने पुष्टि भएको म्याद भेटिएन। संकलित अभिलेखका {unknown_count} पदको म्याद पुष्टि गर्न सकिएन।"
+                if language == "ne"
+                else f"No matching lots have confirmed remaining deadlines. Deadlines could not be verified for {unknown_count} collected roles."
+            )
+    elif category == "expired":
+        content = f"म्याद सकिएका {total} वटा लटमध्ये पहिलो {len(result['items'])} वटा:" if language == "ne" else f"Here are the first {len(result['items'])} of {total} expired lots:"
+    elif category == "latest":
+        content = f"द्रव्यमा पछिल्लो पटक थपिएका {total} म्याद बाँकी लटमध्ये:" if language == "ne" else f"Here are the latest-added lots among {total} matching records:"
+    elif category == "added_today":
+        content = f"आज द्रव्यमा पहिलोपटक थपिएका {total} वटा लट:" if language == "ne" else f"{total} lots were first added to Dravya today:"
+    else:
+        content = f"म्याद बाँकी रहेका {total} वटा लट भेटिए।" if language == "ne" else f"{total} lots have confirmed remaining deadlines."
+
+    citation = {
+        "type": "dofe_search",
+        "label": "DOFE search",
+        "filters": active_filters,
+        "search_type": category,
+        "scope": result.get("scope", "authenticated_archive" if category == "expired" else "public_reference_discovery"),
+        "sort": result["sort"],
+        "date_basis": result["date_basis"],
+        "checked_at": result["checked_at"],
+        "total": total,
+        "total_roles": result.get("total_roles", 0),
+        "page": page,
+        "page_size": result["page_size"],
+        "response_type": "count" if intent["count"] else "list",
+        "items": [] if intent["count"] else result["items"],
+        "recent_fallback": (
+            recent_fallback
+            if not intent["count"]
+            else None
+        ),
+        "actions": actions,
+        "unknown_deadline_count": result["eligibility"]["exclusions"].get("unknown_deadline", 0),
+        "status_note": (
+            "हालको आधिकारिक भर्ना स्थिति पुष्टि गर्न सकिएन।"
             if language == "ne"
-            else f"[View all results]({browse_url})"
-        )
-        content = "\n".join(lines)
-    citations = [
-        {
-            "type": "dofe_search",
-            "label": "Live DOFE search",
-            "url": browse_url,
-            "filters": {key: value for key, value in filter_values.items() if key != "page"},
-            "page": page,
-        }
-    ]
-    return {"content": content, "citations": citations}
+            else "Current official recruitment status is not verified."
+        ),
+    }
+    return {"content": content, "citations": [citation]}
 
 
 class AiConversationService:

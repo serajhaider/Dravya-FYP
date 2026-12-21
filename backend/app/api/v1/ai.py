@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -8,8 +8,42 @@ from app.core.security import get_current_user
 from app.models.user import User
 from app.schemas.all import AiConversationCreateRequest, AiMessageCreateRequest
 from app.services.ai_conversation_service import AiConversationService
+from app.services.dofe_open_lot_service import DofeOpenLotService
 
 router = APIRouter(prefix="/ai", tags=["Ask Dravya AI"])
+
+
+@router.get("/dofe-archive")
+def search_expired_dofe_archive(
+    lot_no: Optional[str] = None,
+    country: Optional[str] = None,
+    company: Optional[str] = None,
+    skill: Optional[str] = None,
+    currency: Optional[str] = None,
+    agency: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(12, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    dofe_db: Session = Depends(get_dofe_db),
+):
+    result = DofeOpenLotService.search_lots(
+        db=dofe_db,
+        lot_no=lot_no,
+        country=country,
+        company=company,
+        skill=skill,
+        currency=currency,
+        agency=agency,
+        page=page,
+        page_size=page_size,
+        quick_filter="expired",
+    )
+    if not result.get("db_available"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Expired DOFE archive is temporarily unavailable.",
+        )
+    return result
 
 
 @router.get("/status")

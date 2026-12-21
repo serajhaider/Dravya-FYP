@@ -84,6 +84,8 @@ def _normalize_job_entry(lot_no: str, raw_entry: dict[str, Any], index: int) -> 
     company_name = _pick_first(raw_entry, "employer_name", "company_name", "CompanyName", "Employer")
     recruitment_agency = _pick_first(raw_entry, "recruitment_agency", "RaName", "RAName", "agency_name")
     country_name = _pick_first(raw_entry, "country", "country_name", "CountryName", "DestinationCountry")
+    approved_date = _pick_first(raw_entry, "approved_date_text", "approvedDate", "approval_date")
+    source_url = _pick_first(raw_entry, "source_url", "sourceUrl")
 
     job_key = f"{lot_no}::{index}::{str(skill_name)[:80]}"
     return {
@@ -104,6 +106,8 @@ def _normalize_job_entry(lot_no: str, raw_entry: dict[str, Any], index: int) -> 
         "company_name": str(company_name) if company_name is not None else None,
         "recruitment_agency": str(recruitment_agency) if recruitment_agency is not None else None,
         "country_name": str(country_name) if country_name is not None else None,
+        "approval_date_text": str(approved_date) if approved_date is not None else None,
+        "source_url": str(source_url) if source_url is not None else None,
         "raw": raw_entry,
     }
 
@@ -299,7 +303,7 @@ class DofeReferenceService:
                     SELECT lot_no, record_number, country, currency, recruitment_agency, employer_name,
                            skill_name, approved_men, approved_women, salary_text, accommodation,
                            food_facility, contract_period_years, service_charge_text,
-                           source_url, source_accessed_at, updated_at
+                           approved_date_text, source_url, source_accessed_at, updated_at
                     FROM public.dofe_reference_jobs
                     WHERE CAST(lot_no AS TEXT) = :lot_no
                     ORDER BY record_number ASC NULLS LAST
@@ -359,6 +363,9 @@ class DofeReferenceService:
                     "country_name",
                     "salary_text",
                     "currency",
+                    "recruitment_agency",
+                    "source_url",
+                    "approved_date_text",
                     "deadline_label",
                     "deadline_date_text",
                     "first_seen_at",
@@ -380,21 +387,41 @@ class DofeReferenceService:
             ).mappings().all()
 
             if lot_rows:
+                add_lot_roles = not jobs
+                lot_jobs_by_identity: dict[str, dict[str, Any]] = {}
                 for idx, row in enumerate(lot_rows):
                     raw_obj = _parse_json_field(row.get("raw_json")) or {}
                     merged = dict(raw_obj) if isinstance(raw_obj, dict) else {}
-                    for col in ["skill_name", "company_name", "country_name", "salary_text", "currency"]:
+                    for col in [
+                        "skill_name",
+                        "company_name",
+                        "country_name",
+                        "salary_text",
+                        "currency",
+                        "recruitment_agency",
+                        "source_url",
+                        "approved_date_text",
+                    ]:
                         if row.get(col) is not None:
                             merged.setdefault(col, row.get(col))
                     company_name = company_name or row.get("company_name") or _pick_first(merged, "CompanyName", "company_name")
                     country_name = country_name or row.get("country_name") or _pick_first(merged, "CountryName", "country_name")
-                    recruitment_agency = recruitment_agency or _pick_first(merged, "RaName", "RAName", "recruitment_agency")
+                    recruitment_agency = recruitment_agency or row.get("recruitment_agency") or _pick_first(merged, "RaName", "RAName", "recruitment_agency")
+                    source_url = row.get("source_url") or source_url
                     deadline_label = deadline_label or row.get("deadline_label")
                     deadline_date_text = deadline_date_text or row.get("deadline_date_text")
                     if retrieved_at is None:
                         retrieved_at = row.get("last_seen_at") or row.get("first_seen_at")
-                    if not jobs:
-                        jobs.append(_normalize_job_entry(lot_no_clean, merged, idx))
+                    if add_lot_roles:
+                        normalized_job = _normalize_job_entry(lot_no_clean, merged, idx)
+                        identity = str(normalized_job.get("skill_name") or "").strip().casefold()
+                        previous_job = lot_jobs_by_identity.get(identity)
+                        if previous_job is None:
+                            lot_jobs_by_identity[identity] = normalized_job
+                        else:
+                            lot_jobs_by_identity[identity] = normalized_job
+                if add_lot_roles:
+                    jobs.extend(lot_jobs_by_identity.values())
 
         # 3. Check optional public.dofe_reference_record if present
         if "dofe_reference_record" in schema_cols and not jobs:

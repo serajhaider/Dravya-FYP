@@ -6,7 +6,9 @@ export async function searchDofeByLot(lotNo) {
   if (!normalized) {
     return [];
   }
-  const res = await apiRequest(`/references?lot_no=${encodeURIComponent(normalized)}&limit=5`);
+  const res = await apiRequest(`/references?lot_no=${encodeURIComponent(normalized)}&limit=5`, {
+    cache: 'no-store',
+  });
   return res?.items || [];
 }
 
@@ -21,5 +23,5 @@ export async function fetchDofeReferences(filters = {}, { signal } = {}) {
   params.set('page', String(filters.page || 1));
   params.set('page_size', String(filters.page_size || 12));
 
-  return apiRequest(`/references?${params.toString()}`, { signal });
+  return apiRequest(`/references?${params.toString()}`, { signal, cache: 'no-store' });
 }

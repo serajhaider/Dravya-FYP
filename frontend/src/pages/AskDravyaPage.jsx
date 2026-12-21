@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Bot, Copy, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { apiRequest, getCsrfToken } from '../api/client';
 import { MarkdownMessage } from '../components/common/MarkdownMessage';
+import { DofeResultList } from '../components/ai/DofeResultList';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 
@@ -38,6 +39,63 @@ export function AskDravyaPage() {
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const bottomRef = useRef(null);
+  const activeConversationId = useRef(null);
+  const conversationLoadSequence = useRef(0);
+  const [archiveData, setArchiveData] = useState(null);
+  const [archiveError, setArchiveError] = useState('');
+  const [archiveRetry, setArchiveRetry] = useState(0);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const archiveMode = searchParams.get('archive') === 'expired';
+  const archivePage = Math.max(1, Number(searchParams.get('page') || 1));
+
+  useEffect(() => {
+    if (!archiveMode) {
+      setArchiveData(null);
+      setArchiveError('');
+      return undefined;
+    }
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    for (const key of ['lot_no', 'country', 'company', 'skill', 'currency', 'agency']) {
+      const value = searchParams.get(key);
+      if (value) params.set(key, value);
+    }
+    params.set('page', String(archivePage));
+    params.set('page_size', '12');
+    setArchiveLoading(true);
+    apiRequest(`/ai/dofe-archive?${params.toString()}`, { signal: controller.signal })
+      .then((response) => {
+        const actions = [];
+        const totalPages = Math.ceil(response.total / response.page_size);
+        const currentParams = new URLSearchParams(params);
+        if (archivePage > 1) {
+          currentParams.set('page', String(archivePage - 1));
+          actions.push({
+            label: lang === 'ne' ? 'अघिल्लो' : 'Previous',
+            href: `/ai?${new URLSearchParams({ ...Object.fromEntries(currentParams), archive: 'expired' }).toString()}`,
+          });
+        }
+        if (archivePage < totalPages) {
+          currentParams.set('page', String(archivePage + 1));
+          actions.push({
+            label: lang === 'ne' ? 'अर्को' : 'Next',
+            href: `/ai?${new URLSearchParams({ ...Object.fromEntries(currentParams), archive: 'expired' }).toString()}`,
+          });
+        }
+        setArchiveData({ ...response, type: 'dofe_search', search_type: 'expired', actions });
+        setArchiveError('');
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setArchiveData(null);
+          setArchiveError(err.message);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setArchiveLoading(false);
+      });
+    return () => controller.abort();
+  }, [archiveMode, archivePage, searchParams, archiveRetry, lang]);
 
   const loadInitial = async () => {
     const [st, convs, myCases] = await Promise.all([
@@ -51,6 +109,7 @@ export function AskDravyaPage() {
     if (convs.length > 0) {
       const detail = await apiRequest(`/ai/conversations/${convs[0].id}`);
       setActiveConv(detail);
+      activeConversationId.current = detail.id;
       setMode(detail.mode);
       if (detail.case_id) setSelectedCaseId(String(detail.case_id));
     }
@@ -65,13 +124,18 @@ export function AskDravyaPage() {
   }, [activeConv?.messages?.length]);
 
   const openConversation = async (id) => {
+    const sequence = ++conversationLoadSequence.current;
+    activeConversationId.current = id;
     const detail = await apiRequest(`/ai/conversations/${id}`);
+    if (sequence !== conversationLoadSequence.current) return;
+    activeConversationId.current = detail.id;
     setActiveConv(detail);
     setMode(detail.mode);
     if (detail.case_id) setSelectedCaseId(String(detail.case_id));
   };
 
   const createNewConversation = async () => {
+    conversationLoadSequence.current += 1;
     const conv = await apiRequest('/ai/conversations', {
       method: 'POST',
       body: JSON.stringify({
@@ -82,6 +146,7 @@ export function AskDravyaPage() {
       }),
     });
     const detail = await apiRequest(`/ai/conversations/${conv.id}`);
+    activeConversationId.current = detail.id;
     setActiveConv(detail);
     const list = await apiRequest('/ai/conversations');
     setConversations(list);
@@ -89,11 +154,14 @@ export function AskDravyaPage() {
   };
 
   const handleDeleteConv = async (id) => {
+    conversationLoadSequence.current += 1;
     await apiRequest(`/ai/conversations/${id}`, { method: 'DELETE' });
     const list = await apiRequest('/ai/conversations');
     setConversations(list);
     if (activeConv?.id === id) {
-      setActiveConv(list.length > 0 ? await apiRequest(`/ai/conversations/${list[0].id}`) : null);
+      const next = list.length > 0 ? await apiRequest(`/ai/conversations/${list[0].id}`) : null;
+      activeConversationId.current = next?.id || null;
+      setActiveConv(next);
     }
   };
 
@@ -102,20 +170,25 @@ export function AskDravyaPage() {
     if (!text || sending) return;
     setError('');
     setSending(true);
+    let targetConversationId = null;
     try {
       let conv = activeConv;
       if (!conv) {
         conv = await createNewConversation();
       }
+      targetConversationId = conv.id;
+      activeConversationId.current = conv.id;
       if (!promptOverride) setInput('');
 
       // Optimistically show user message + live streaming assistant bubble
       const tempUser = { id: `tmp-u-${Date.now()}`, role: 'user', content: text };
       const tempBotId = `tmp-a-${Date.now()}`;
-      setActiveConv((prev) => ({
-        ...(prev || conv),
-        messages: [...(prev?.messages || []), tempUser, { id: tempBotId, role: 'assistant', content: '', citations: [] }],
-      }));
+      if (activeConversationId.current === conv.id) {
+        setActiveConv((prev) => ({
+          ...(prev || conv),
+          messages: [...(prev?.messages || []), tempUser, { id: tempBotId, role: 'assistant', content: '', citations: [] }],
+        }));
+      }
 
       const csrfToken = await getCsrfToken();
       const resp = await fetch(`/api/v1/ai/conversations/${conv.id}/messages/stream`, {
@@ -145,14 +218,14 @@ export function AskDravyaPage() {
           const line = ev.split('\n').find((l) => l.startsWith('data: '));
           if (!line) continue;
           const payload = JSON.parse(line.slice(6));
-          if (payload.type === 'chunk') {
+          if (payload.type === 'chunk' && activeConversationId.current === conv.id) {
             setActiveConv((prev) => ({
-              ...prev,
-              messages: prev.messages.map((m) =>
+              ...(prev?.id === conv.id ? prev : conv),
+              messages: (prev?.id === conv.id ? prev.messages : conv.messages || []).map((m) =>
                 m.id === tempBotId ? { ...m, content: m.content + payload.text } : m
               ),
             }));
-          } else if (payload.type === 'error') {
+          } else if (payload.type === 'error' && activeConversationId.current === conv.id) {
             setError(payload.message);
           }
         }
@@ -162,10 +235,10 @@ export function AskDravyaPage() {
         apiRequest(`/ai/conversations/${conv.id}`),
         apiRequest('/ai/conversations'),
       ]);
-      setActiveConv(updated);
+      if (activeConversationId.current === conv.id) setActiveConv(updated);
       setConversations(list);
     } catch (err) {
-      setError(err.message);
+      if (!targetConversationId || activeConversationId.current === targetConversationId) setError(err.message);
     } finally {
       setSending(false);
     }
@@ -173,19 +246,20 @@ export function AskDravyaPage() {
 
   const handleRetryLast = async () => {
     if (!activeConv?.id || sending) return;
+    const conversationId = activeConv.id;
     setError('');
     setSending(true);
     try {
-      const res = await apiRequest(`/ai/conversations/${activeConv.id}/retry?language=${lang}`, {
+      const res = await apiRequest(`/ai/conversations/${conversationId}/retry?language=${lang}`, {
         method: 'POST',
       });
-      const updated = await apiRequest(`/ai/conversations/${activeConv.id}`);
-      setActiveConv(updated);
+      const updated = await apiRequest(`/ai/conversations/${conversationId}`);
+      if (activeConversationId.current === conversationId) setActiveConv(updated);
       if (res.assistant_message?.status === 'error') {
-        setError(res.assistant_message.content);
+        if (activeConversationId.current === conversationId) setError(res.assistant_message.content);
       }
     } catch (err) {
-      setError(err.message);
+      if (activeConversationId.current === conversationId) setError(err.message);
     } finally {
       setSending(false);
     }
@@ -227,6 +301,7 @@ export function AskDravyaPage() {
             onChange={(e) => {
               const nextMode = e.target.value;
               setMode(nextMode);
+              activeConversationId.current = null;
               setActiveConv(null);
             }}
             className="w-full px-3 py-2 rounded-lg border border-[#E1E8ED] bg-white text-xs font-medium"
@@ -333,6 +408,36 @@ export function AskDravyaPage() {
           </div>
         )}
 
+        {archiveMode && (
+          <section className="mx-4 mt-4 rounded-xl border border-[#E1E8ED] bg-[#F7F9FB] p-4" aria-label={lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE archive'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-[#10263A]">
+                {lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE lots'}
+                {archiveData ? ` · ${archiveData.total}` : ''}
+              </h2>
+            </div>
+            {archiveLoading && <p className="mt-2 text-xs text-[#64748B]">{lang === 'ne' ? 'लोड हुँदैछ...' : 'Loading archive...'}</p>}
+            {archiveError && (
+              <div role="alert" className="mt-2 flex items-center gap-3 text-sm text-[#9A5A12]">
+                <span>{archiveError}</span>
+                <button type="button" className="font-semibold underline" onClick={() => setArchiveRetry((value) => value + 1)}>
+                  {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Try again'}
+                </button>
+              </div>
+            )}
+            {archiveData && !archiveLoading && (
+              <>
+                <p className="mt-2 text-xs text-[#64748B]">
+                  {lang === 'ne'
+                    ? `${archiveData.total} लटमा पुष्टि भएका म्याद सकिएका छन्। अज्ञात वा स्रोतसँग नमिलेका म्याद समावेश छैनन्।`
+                    : `${archiveData.total} lots have confirmed expired deadlines. Unknown or conflicting dates are excluded.`}
+                </p>
+                <DofeResultList search={archiveData} lang={lang} />
+              </>
+            )}
+          </section>
+        )}
+
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {!activeConv?.messages?.length ? (
             <div className="max-w-xl mx-auto py-8 text-center space-y-4">
@@ -372,7 +477,7 @@ export function AskDravyaPage() {
                   {m.role === 'assistant' && (
                     <div className="mt-2 pt-2 border-t border-[#E1E8ED]/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
                       <div className="flex flex-wrap gap-1.5">
-                        {m.citations?.map((c, i) => (
+                        {m.citations?.filter((citation) => !['dofe_search', 'dofe_actions'].includes(citation.type)).map((c, i) => (
                           <span key={i} className="px-2 py-0.5 rounded bg-white border border-[#E1E8ED]">
                             {lang === 'ne' ? 'स्रोत:' : 'Source:'} {c.label}
                           </span>
@@ -396,6 +501,9 @@ export function AskDravyaPage() {
                       </div>
                     </div>
                   )}
+                  {m.role === 'assistant' && m.citations?.map((citation, index) => (
+                    <DofeResultList key={`${m.id}-dofe-${index}`} search={citation} lang={lang} />
+                  ))}
                 </div>
               </div>
             ))

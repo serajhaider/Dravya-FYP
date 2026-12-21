@@ -23,7 +23,14 @@ from app.models.user import EmailOtpToken, User
 from app.services.ai_provider import AiCompletionResult
 from app.services.comparison_service import _evaluate_field
 from app.services.dofe_reference_service import _compute_freshness, _normalize_job_entry
-from app.services.dofe_open_lot_service import DofeOpenLotService, normalize_lot_number, parse_deadline
+from app.services.dofe_open_lot_service import (
+    DofeOpenLotService,
+    _classify_deadline,
+    _classify_lot_deadline_status,
+    normalize_lot_number,
+    parse_deadline,
+)
+from app.services.ai_conversation_service import _dofe_intent, _merge_dofe_filters
 from app.services.email_service import EmailService
 
 
@@ -1086,6 +1093,294 @@ def test_dofe_filters_require_one_role_to_match_every_filter():
         role["lot_no"]
         for role in DofeOpenLotService._filter_roles(roles, quick_filter="closing_today", as_of=now)
     ] == ["1002"]
+
+
+def test_dofe_deadline_classification_is_conservative_and_uses_exact_nepal_cutoff():
+    nepal_time = ZoneInfo("Asia/Kathmandu")
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=nepal_time)
+    observed = datetime(2026, 12, 9, 10, 0, tzinfo=nepal_time)
+
+    assert _classify_deadline(parse_deadline("12/20/2026"), None, observed, now) == ("valid", None)
+    assert _classify_deadline(parse_deadline("12/20/2026 12:00:00 PM"), None, observed, now) == ("expired", None)
+    assert _classify_deadline(parse_deadline("12/8/2029 12:39:18 PM"), "8 days", observed, now) == (
+        "unknown",
+        "source_date_conflict",
+    )
+    assert _classify_deadline(
+        parse_deadline("12/29/2027 4:02:02 PM"),
+        None,
+        observed,
+        now,
+        "12/29/2024 4:02:02 PM",
+    ) == ("unknown", "matches_approval_validity_window")
+    assert parse_deadline("12/8/2029 12:39:18 PM").year == 2029
+    assert _classify_deadline(None, None, observed, now) == ("unknown", "missing_or_invalid_deadline")
+    assert _classify_lot_deadline_status([
+        {"deadline_status": "expired"},
+        {"deadline_status": "expired"},
+    ]) == "expired"
+    assert _classify_lot_deadline_status([
+        {"deadline_status": "expired"},
+        {"deadline_status": "valid"},
+    ]) == "valid"
+    assert _classify_lot_deadline_status([
+        {"deadline_status": "expired"},
+        {"deadline_status": "unknown"},
+    ]) == "unknown"
+
+
+def test_dofe_live_search_categories_and_pagination_with_isolated_records():
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("Asia/Kathmandu"))
+    tz = ZoneInfo("Asia/Kathmandu")
+    rows = []
+
+    def add(lot, skill, deadline, first_seen, *, last_seen=None, label=None, country="Qatar", status=None):
+        raw = {}
+        if status:
+            raw["jobStatus"] = status
+        rows.append({
+            "lot_detail_id": len(rows) + 1,
+            "lot_no": lot,
+            "skill_name": skill,
+            "company_name": f"Employer {lot}",
+            "country_name": country,
+            "salary_text": "1200",
+            "currency": "QAR",
+            "deadline_label": label,
+            "deadline_date_text": deadline,
+            "first_seen_at": first_seen,
+            "last_seen_at": last_seen or first_seen,
+            "raw_json": raw,
+        })
+
+    add("A", "Helper", "12/19/2026", datetime(2026, 12, 5, 9, tzinfo=tz))
+    add("B", "Helper", "12/22/2026", datetime(2026, 12, 10, 9, tzinfo=tz))
+    add("B", "Helper", "12/22/2026", datetime(2026, 12, 10, 9, tzinfo=tz), last_seen=datetime(2026, 12, 20, 8, tzinfo=tz))
+    add("C", "Helper", "12/23/2026", datetime(2026, 12, 20, 9, tzinfo=tz))
+    add("L", "Helper", None, datetime(2026, 12, 20, 11, tzinfo=tz))
+    add("L", "Electrician", None, datetime(2026, 12, 20, 11, tzinfo=tz))
+    add("D", "Helper", None, datetime(2026, 12, 12, 9, tzinfo=tz))
+    add("E", "Old role", "12/19/2026", datetime(2026, 12, 15, 9, tzinfo=tz))
+    add("E", "Electrician", "12/21/2026", datetime(2026, 12, 15, 9, tzinfo=tz))
+    add("F", "Helper", "12/20/2026 10:00:00 AM", datetime(2026, 12, 16, 9, tzinfo=tz))
+    add("G", "Helper", "12/20/2026", datetime(2026, 12, 18, 9, tzinfo=tz))
+    add("H", "Expired role", "12/19/2026", datetime(2026, 12, 18, 9, tzinfo=tz))
+    add("H", "Unknown role", None, datetime(2026, 12, 18, 9, tzinfo=tz))
+    add("I", "Helper", "12/8/2029 12:39:18 PM", datetime(2026, 12, 9, 9, tzinfo=tz), label="8 days")
+    add("J", "Helper", "12/8/2029 12:39:18 PM", datetime(2026, 12, 1, 9, tzinfo=tz))
+    add("K", "Helper", "12/24/2026", datetime(2026, 12, 1, 9, tzinfo=tz), country="United Arab Emirates", status="closed")
+
+    class MappingResult:
+        def __init__(self, value):
+            self.value = value
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return self.value
+
+    class FakeDofeDatabase:
+        def execute(self, _statement, params=None):
+            selected_rows = rows
+            if params and params.get("lot_no"):
+                selected_rows = [
+                    row for row in rows if row["lot_no"] == params["lot_no"]
+                ]
+            return MappingResult(selected_rows)
+
+    schema = {"dofe_lots": [
+        "lot_detail_id", "lot_no", "skill_name", "company_name", "country_name",
+        "salary_text", "currency", "deadline_label", "deadline_date_text",
+        "first_seen_at", "last_seen_at", "raw_json",
+    ]}
+    with patch("app.services.dofe_open_lot_service.DofeReferenceService.inspect_schema_columns", return_value=schema):
+        db = FakeDofeDatabase()
+        expired = DofeOpenLotService.search_lots(db, quick_filter="expired", page_size=20, as_of=now)
+        valid = DofeOpenLotService.search_lots(db, quick_filter="valid", page_size=20, as_of=now)
+        latest = DofeOpenLotService.search_lots(db, quick_filter="latest", page_size=4, as_of=now)
+        recent_all = DofeOpenLotService.search_lots(db, quick_filter="latest", page_size=20, as_of=now)
+        added_today = DofeOpenLotService.search_lots(db, quick_filter="added_today", page_size=20, as_of=now)
+        closing_today = DofeOpenLotService.search_lots(db, quick_filter="closing_today", page_size=20, as_of=now)
+        closing_tomorrow = DofeOpenLotService.search_lots(db, quick_filter="closing_tomorrow", page_size=20, as_of=now)
+        exact_reference = DofeOpenLotService.search_lots(db, lot_no="L", page_size=20, as_of=now)
+        wrong_partial_reference = DofeOpenLotService.search_lots(db, lot_no="L1", page_size=20, as_of=now)
+        lot_detail = DofeOpenLotService.get_lot_detail(db, "L", as_of=now)
+        options = DofeOpenLotService.get_search_options(db, as_of=now)
+
+    assert {lot["lot_no"] for lot in expired["items"]} == {"A", "F"}
+    assert {lot["lot_no"] for lot in valid["items"]} == {"B", "C", "E", "G", "J"}
+    assert {role["skill_name"] for role in next(lot for lot in valid["items"] if lot["lot_no"] == "E")["jobs"]} == {"Electrician"}
+    assert [lot["lot_no"] for lot in latest["items"]] == ["L", "C", "H", "G"]
+    assert {lot["lot_no"] for lot in recent_all["items"]} == {"B", "C", "D", "E", "G", "H", "I", "J", "L"}
+    assert [lot["lot_no"] for lot in added_today["items"]] == ["L", "C"]
+    assert [lot["lot_no"] for lot in closing_today["items"]] == ["G"]
+    assert [lot["lot_no"] for lot in closing_tomorrow["items"]] == ["E"]
+    assert exact_reference["search_type"] == "reference"
+    assert exact_reference["total"] == 1
+    assert exact_reference["items"][0]["deadline_status"] == "unknown"
+    assert wrong_partial_reference["total"] == 0
+    assert lot_detail["found"] is True
+    assert lot_detail["deadline_status"] == "unknown"
+    assert {job["skill_name"] for job in lot_detail["jobs"]} == {"Helper", "Electrician"}
+    assert all(job["deadline_status"] == "unknown" for job in lot_detail["jobs"])
+    assert set(options["countries"]) == {"Qatar", "United Arab Emirates"}
+    assert "Electrician" in options["roles"]
+    assert "H" not in {lot["lot_no"] for lot in expired["items"]}
+    assert "I" not in {lot["lot_no"] for lot in valid["items"]}
+
+    page_rows = []
+    for index in range(27):
+        created = datetime(2026, 12, 1, 9, tzinfo=tz) + timedelta(days=index % 10, minutes=index)
+        page_rows.append({
+            "lot_detail_id": index + 1,
+            "lot_no": f"P{index + 1:02}",
+            "skill_name": f"Worker {index + 1}",
+            "company_name": "Test employer",
+            "country_name": "Qatar",
+            "salary_text": "1200",
+            "currency": "QAR",
+            "deadline_label": None,
+            "deadline_date_text": "12/24/2026",
+            "first_seen_at": created,
+            "last_seen_at": created,
+            "raw_json": {},
+        })
+
+    class PaginatedDatabase:
+        def execute(self, *_args, **_kwargs):
+            return MappingResultWithRows(page_rows)
+
+    class MappingResultWithRows:
+        def __init__(self, value):
+            self.value = value
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return self.value
+
+    with patch("app.services.dofe_open_lot_service.DofeReferenceService.inspect_schema_columns", return_value=schema):
+        pages = [
+            DofeOpenLotService.search_lots(PaginatedDatabase(), page=page, page_size=12, as_of=now)
+            for page in (1, 2, 3)
+        ]
+    page_ids = [lot["lot_no"] for result in pages for lot in result["items"]]
+    assert [result["total"] for result in pages] == [27, 27, 27]
+    assert [len(result["items"]) for result in pages] == [12, 12, 3]
+    assert len(page_ids) == len(set(page_ids)) == 27
+
+
+def test_dofe_intents_and_conversation_filter_merging():
+    assert _dofe_intent("Give me expired DOFE lots", None)["category"] == "expired"
+    assert _dofe_intent("Give all validate DOFE lot", None)["category"] == "valid"
+    assert _dofe_intent("Give new list of new lot", None)["category"] == "latest"
+    assert _dofe_intent("Show jobs that are not expired", None)["category"] == "valid"
+    assert _dofe_intent("Myad sakiyeko lot dekhaunu", None)["category"] == "expired"
+    assert _dofe_intent("aaja ko naya lot dekhaunu", None)["category"] == "added_today"
+    assert _dofe_intent("Show all lots added to Dravya today", None)["category"] == "added_today"
+    assert _dofe_intent("Which jobs were added today?", None)["category"] == "added_today"
+
+    state = {"filters": {"quick_filter": "valid", "country": "Qatar", "skill": "electrician"}, "page": 1}
+    country_intent = _dofe_intent("What about UAE?", state)
+    category, filters = _merge_dofe_filters(country_intent, state)
+    assert category == "valid"
+    assert filters["country"] == "United Arab Emirates"
+    assert filters["skill"] == "electrician"
+
+    next_intent = _dofe_intent("Next page", state)
+    assert next_intent["next_page"] is True
+    all_intent = _dofe_intent("View all results", state)
+    assert all_intent["view_all"] is True
+    clear_intent = _dofe_intent("Clear filters", state)
+    _, cleared = _merge_dofe_filters(clear_intent, state)
+    assert cleared["quick_filter"] == "valid"
+    assert all(cleared[key] is None for key in ("country", "skill", "company", "currency", "agency", "lot_no"))
+
+
+def test_ai_dofe_search_persists_conversation_filters_and_actions(test_ctx):
+    client, _ = test_ctx
+    headers, _ = _register_and_headers(client, "dofe-state@example.com")
+    conversation = client.post(
+        "/api/v1/ai/conversations",
+        headers=headers,
+        json={"mode": "help", "language": "en"},
+    ).json()
+
+    def fake_search(*_args, **kwargs):
+        total = 0 if kwargs["quick_filter"] == "added_today" else 27
+        return {
+            "db_available": True,
+            "items": [],
+            "total": total,
+            "page": kwargs["page"],
+            "page_size": kwargs["page_size"],
+            "search_type": kwargs["quick_filter"],
+            "sort": "discovery_desc" if kwargs["quick_filter"] == "latest" else "deadline_asc",
+            "date_basis": "fixture",
+            "checked_at": "2026-12-20T12:00:00+05:45",
+            "eligibility": {"exclusions": {"unknown_deadline": 2}},
+            "recent_fallback": None,
+        }
+
+    def send(text):
+        return client.post(
+            f"/api/v1/ai/conversations/{conversation['id']}/messages",
+            headers=headers,
+            json={"content": text, "language": "en"},
+        )
+
+    with patch("app.services.ai_conversation_service.DofeOpenLotService.search_lots", side_effect=fake_search):
+        first = send("Show all valid DOFE lots").json()["assistant_message"]["citations"][0]
+        qatar = send("Only Qatar").json()["assistant_message"]["citations"][0]
+        electrician = send("Only electrician jobs").json()["assistant_message"]["citations"][0]
+        next_page = send("Next").json()["assistant_message"]["citations"][0]
+        view_all = send("View all results").json()["assistant_message"]["citations"][0]
+        uae = send("What about UAE?").json()["assistant_message"]["citations"][0]
+        cleared = send("Clear filters").json()["assistant_message"]["citations"][0]
+        added_today_response = send("Which jobs were added today?").json()["assistant_message"]
+
+    assert first["filters"]["quick_filter"] == "valid"
+    assert qatar["filters"]["country"] == "Qatar"
+    assert qatar["filters"]["quick_filter"] == "valid"
+    assert electrician["filters"]["country"] == "Qatar"
+    assert electrician["filters"]["skill"] == "electrician"
+    assert next_page["page"] == 2
+    assert next_page["filters"]["country"] == "Qatar"
+    assert next_page["filters"]["skill"] == "electrician"
+    assert view_all["type"] == "dofe_actions"
+    assert "country=Qatar" in view_all["actions"][0]["href"]
+    assert "skill=electrician" in view_all["actions"][0]["href"]
+    assert uae["filters"]["country"] == "United Arab Emirates"
+    assert uae["filters"]["skill"] == "electrician"
+    assert cleared["filters"]["quick_filter"] == "valid"
+    assert "country" not in cleared["filters"]
+    assert "skill" not in cleared["filters"]
+    assert added_today_response["citations"][0]["search_type"] == "added_today"
+    assert "No newly discovered references" in added_today_response["content"]
+
+
+def test_expired_dofe_archive_requires_authentication_and_uses_expired_filter(test_ctx):
+    client, _ = test_ctx
+    assert client.get("/api/v1/ai/dofe-archive").status_code == 401
+    headers, _ = _register_and_headers(client, "archive@example.com")
+    fake_result = {
+        "db_available": True,
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "page_size": 12,
+    }
+    with patch(
+        "app.api.v1.ai.DofeOpenLotService.search_lots",
+        return_value=fake_result,
+    ) as search:
+        response = client.get("/api/v1/ai/dofe-archive?country=Qatar", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+    assert search.call_args.kwargs["quick_filter"] == "expired"
+    assert search.call_args.kwargs["country"] == "Qatar"
 
 
 def test_ai_live_count_and_private_data_policy(test_ctx):

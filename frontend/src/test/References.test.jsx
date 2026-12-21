@@ -94,6 +94,7 @@ describe('DOFE reference pagination', () => {
     expect(pageTwoParams.get('country')).toBe('Qatar');
     expect(pageTwoParams.get('skill')).toBe('electrician');
     expect(pageTwoParams.get('quick_filter')).toBe('closing_tomorrow');
+    expect(apiRequestMock.mock.calls.filter(([path]) => path === '/references/options')).toHaveLength(2);
   });
 
   it('shows a retryable error instead of also presenting a no-results state', async () => {
