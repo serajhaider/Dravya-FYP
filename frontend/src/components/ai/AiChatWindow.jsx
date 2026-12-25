@@ -12,6 +12,7 @@ import {
 } from '../../features/ai/aiService';
 import { MarkdownMessage } from '../common/MarkdownMessage';
 import { AiSuggestionQuestions } from './AiSuggestionQuestions';
+import { DofeResultList } from './DofeResultList';
 import { AiTypingIndicator } from './AiTypingIndicator';
 
 export function AiChatWindow({ onClose, onMinimize }) {
@@ -200,7 +201,9 @@ export function AiChatWindow({ onClose, onMinimize }) {
 
               {m.citations?.length > 0 && (
                 <div className="mt-2 pt-1.5 border-t border-[#E1E8ED] flex flex-wrap gap-1">
-                  {m.citations.map((c, idx) => (
+                  {m.citations.map((c, idx) => c.type === 'dofe_search' || c.type === 'dofe_actions' ? (
+                    <DofeResultList key={idx} search={c} lang={lang} />
+                  ) : (
                     <span
                       key={idx}
                       className="px-2 py-0.5 rounded bg-white border border-[#E1E8ED] text-[10px] text-[#64748B]"

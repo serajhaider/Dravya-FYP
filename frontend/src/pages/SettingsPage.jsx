@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { GoogleLoginButton } from '../components/auth/GoogleLoginButton';
 import { ProfileForm } from '../components/auth/ProfileForm';
@@ -8,6 +9,56 @@ import { useI18n } from '../context/I18nContext';
 
 const fieldClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-700/10 focus:border-teal-700';
+
+function AccountSession() {
+  const { t } = useI18n();
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const signOut = async () => {
+    setFailed(false);
+    setBusy(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm">
+      <h2 className="font-bold text-lg text-[#10263A]">{t.profile.accountSession}</h2>
+      <p className="mt-1 text-sm text-slate-500">{t.profile.signedIn}</p>
+      <button
+        type="button"
+        className="mt-4 inline-flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+        onClick={() => { setFailed(false); dialog.current.showModal(); }}
+      >
+        <LogOut className="w-4 h-4" /> {t.nav.logout}
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="sign-out-title"
+        aria-describedby="sign-out-message"
+        onCancel={(event) => { if (busy) event.preventDefault(); }}
+        className="m-auto w-[min(25rem,90vw)] rounded-2xl p-6 shadow-xl backdrop:bg-slate-950/45"
+      >
+        <h2 id="sign-out-title" className="text-lg font-bold text-[#10263A]">{t.profile.signOutTitle}</h2>
+        <p id="sign-out-message" className="mt-2 text-sm text-slate-600">{t.profile.signOutMessage}</p>
+        {failed && <p role="alert" className="mt-3 text-sm text-red-700">{t.auth.logoutFailed}</p>}
+        <div className="mt-6 flex justify-end gap-3 text-sm font-semibold">
+          <button type="button" disabled={busy} onClick={() => dialog.current.close()} className="rounded-lg border border-slate-200 px-4 py-2">{t.profile.cancel}</button>
+          <button type="button" disabled={busy} onClick={signOut} className="rounded-lg bg-red-700 px-4 py-2 text-white disabled:opacity-60">{t.nav.logout}</button>
+        </div>
+      </dialog>
+    </section>
+  );
+}
 
 export function SettingsPage() {
   const { t } = useI18n();
@@ -234,6 +285,7 @@ export function SettingsPage() {
           {!sessions.length && <p className="py-4 text-sm text-slate-500">{t.profile?.noSessions || 'No sessions to show.'}</p>}
         </div>
       </section>
+      <AccountSession />
     </div>
   );
 }

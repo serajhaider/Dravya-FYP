@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { useI18n } from './I18nContext';
 
@@ -7,6 +7,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const sessionVersion = useRef(0);
   const { setLang } = useI18n();
 
   const applyUser = (nextUser) => {
@@ -31,8 +32,10 @@ export function AuthProvider({ children }) {
   };
 
   const refreshUser = async () => {
+    const version = sessionVersion.current;
     try {
-      const me = await apiRequest('/auth/me');
+      const me = await apiRequest('/auth/me', { cache: 'no-store' });
+      if (version !== sessionVersion.current) return null;
       applyUser(me);
       return me;
     } catch (error) {
@@ -49,7 +52,15 @@ export function AuthProvider({ children }) {
     refreshUser().catch(() => {
       if (active) applyUser(null);
     });
+    const restore = (event) => {
+      if (event.persisted) {
+        setLoading(true);
+        refreshUser().catch(() => applyUser(null));
+      }
+    };
+    window.addEventListener('pageshow', restore);
     return () => {
+      window.removeEventListener('pageshow', restore);
       active = false;
     };
   }, []);
@@ -121,7 +132,7 @@ export function AuthProvider({ children }) {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
-    setUser(updated);
+    setUser((current) => current?.id === updated.id ? updated : current);
     if (updated?.preferred_language === 'ne' || updated?.preferred_language === 'en') {
       setLang(updated.preferred_language);
     }
@@ -150,18 +161,25 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: formData,
     });
-    setUser(updated);
+    setUser((current) => current?.id === updated.id ? updated : current);
     return updated;
   };
 
   const removeProfilePhoto = async () => {
     const updated = await apiRequest('/auth/me/profile-photo', { method: 'DELETE' });
-    setUser(updated);
+    setUser((current) => current?.id === updated.id ? updated : current);
     return updated;
   };
 
   const logout = async () => {
-    await apiRequest('/auth/logout', { method: 'POST' });
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch (error) {
+      if (error.status !== 401) throw error;
+    }
+    sessionVersion.current += 1;
+    sessionStorage.removeItem(`dravya_case_draft_${user.id}`);
+    sessionStorage.removeItem(`dravya_case_draft_${user.id}_touched`);
     sessionStorage.removeItem('dravya_pending_email');
     sessionStorage.removeItem('dravya_otp_resend_at');
     sessionStorage.removeItem('dravya_otp_expires_at');
@@ -176,7 +194,7 @@ export function AuthProvider({ children }) {
           method: 'PATCH',
           body: JSON.stringify({ preferred_language: nextLang }),
         });
-        setUser(updated);
+        setUser((current) => current?.id === updated.id ? updated : current);
       } catch {
         // local preference still saved
       }

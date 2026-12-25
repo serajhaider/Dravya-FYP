@@ -75,6 +75,7 @@ export async function apiRequest(path, options = {}) {
   let res;
   try {
     res = await fetch(`${API_BASE}${path}`, {
+      cache: 'no-store',
       ...options,
       credentials: 'include',
       headers,
@@ -106,6 +107,7 @@ export async function apiBlobRequest(path, options = {}) {
   let res;
   try {
     res = await fetch(`${API_BASE}${path}`, {
+      cache: 'no-store',
       ...options,
       credentials: 'include',
       headers,

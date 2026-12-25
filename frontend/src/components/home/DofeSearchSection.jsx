@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Clock, ExternalLink, HelpCircle, RefreshCw, Search } from 'lucide-react';
+import { useDofeRefresh } from '../../features/dofe/useDofeRefresh';
 import { fetchDofeReferences } from '../../features/dofe/dofeSearchApi';
 import { normalizeNepaliDigits } from '../../features/home/numberUtils';
 import { useI18n } from '../../context/I18nContext';
@@ -35,19 +36,21 @@ export function DofeSearchSection({ lotInputRef }) {
   const [previewLoading, setPreviewLoading] = useState(true);
   const [previewError, setPreviewError] = useState(false);
 
+  const [revision] = useDofeRefresh(previewData?.refresh_at);
   const loadPreview = async (signal) => {
     setPreviewLoading(true);
+    setPreviewData(null);
     setPreviewError(false);
     try {
       const res = await fetchDofeReferences({ page: 1, page_size: 3 }, { signal });
-      setPreviewData(res);
+      if (!signal?.aborted) setPreviewData(res);
     } catch (err) {
       if (err.name !== 'AbortError') {
         setPreviewError(true);
         setPreviewData(null);
       }
     } finally {
-      setPreviewLoading(false);
+      if (!signal?.aborted) setPreviewLoading(false);
     }
   };
 
@@ -55,7 +58,7 @@ export function DofeSearchSection({ lotInputRef }) {
     const controller = new AbortController();
     loadPreview(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -79,10 +82,10 @@ export function DofeSearchSection({ lotInputRef }) {
     for (const item of previewData.items) {
       if (shortcuts.length >= 3) break;
       const firstRole = item.jobs?.[0]?.skill_name;
-      if (item.country && firstRole) {
+      if (item.country_name && firstRole) {
         shortcuts.push({
-          label: `${item.country} · ${firstRole}`,
-          to: `/references?country=${encodeURIComponent(item.country)}&skill=${encodeURIComponent(firstRole)}&page=1`,
+          label: `${item.country_name} · ${firstRole}`,
+          to: `/references?country=${encodeURIComponent(item.country_name)}&skill=${encodeURIComponent(firstRole)}&page=1`,
         });
       } else if (item.lot_no) {
         shortcuts.push({
@@ -279,7 +282,7 @@ export function DofeSearchSection({ lotInputRef }) {
         <div className="bg-white rounded-2xl border border-[#E1E8ED] p-5 sm:p-7 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-lg font-bold text-[#0B252E]">
-              {lang === 'ne' ? 'संकलित DOFE अभिलेखहरू हेर्नुहोस्' : 'Browse collected DOFE records'}
+              {lang === 'ne' ? 'म्याद बाँकी रहेका DOFE लट' : 'DOFE lots within deadline'}
             </h3>
             <Link to="/references" className="text-sm font-semibold text-[#0D7A7A] hover:underline">
               {lang === 'ne' ? 'सबै अभिलेख हेर्नुहोस्' : 'View all records'}
@@ -330,8 +333,8 @@ export function DofeSearchSection({ lotInputRef }) {
           ) : !previewData?.items?.length ? (
             <p className="text-sm text-[#64748B]">
               {lang === 'ne'
-                ? 'अहिले संकलित अभिलेख उपलब्ध छैनन्। देश वा पदबाट खोजी प्रयास गर्नुहोस्।'
-                : 'No collected records are currently listed. Try searching by country or job role.'}
+                ? 'अहिले आवेदन म्याद बाँकी रहेको पुष्टि भएका रोजगारीका अवसर छैनन्। पछि फेरि हेर्नुहोस्।'
+                : 'No jobs with confirmed remaining application deadlines are currently available. Please check again later.'}
             </p>
           ) : (
             <>
@@ -343,13 +346,13 @@ export function DofeSearchSection({ lotInputRef }) {
                       <th className="py-2.5 pr-4">{lang === 'ne' ? 'देश' : 'Country'}</th>
                       <th className="py-2.5 pr-4">{lang === 'ne' ? 'रोजगारदाता' : 'Employer'}</th>
                       <th className="py-2.5 pr-4">{lang === 'ne' ? 'पद' : 'Role(s)'}</th>
-                      <th className="py-2.5 pr-4">{lang === 'ne' ? 'संकलन मिति (नेपाल)' : 'Retrieved (Nepal time)'}</th>
+                      <th className="py-2.5 pr-4">{lang === 'ne' ? 'आवेदन म्याद (नेपाल)' : 'Application deadline (Nepal)'}</th>
                       <th className="py-2.5 text-right">{lang === 'ne' ? 'विवरण' : 'Action'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E1E8ED]">
                     {previewData.items.slice(0, 3).map((item) => {
-                      const retrieved = formatKathmanduDate(item.retrieved_at);
+                      const deadline = formatKathmanduDate(item.deadline_at);
                       const roleText =
                         item.jobs?.length > 1
                           ? `${item.jobs[0].skill_name} (+${item.jobs.length - 1})`
@@ -357,13 +360,13 @@ export function DofeSearchSection({ lotInputRef }) {
                       return (
                         <tr key={item.lot_no}>
                           <td className="py-3 pr-4 font-bold text-[#0B252E]">#{item.lot_no}</td>
-                          <td className="py-3 pr-4 text-[#475569]">{item.country || '—'}</td>
-                          <td className="py-3 pr-4 text-[#182532]">{item.employer_name || '—'}</td>
+                          <td className="py-3 pr-4 text-[#475569]">{item.country_name || '—'}</td>
+                          <td className="py-3 pr-4 text-[#182532]">{item.company_name || '—'}</td>
                           <td className="py-3 pr-4 text-[#475569]">{roleText}</td>
                           <td className="py-3 pr-4 text-xs text-[#64748B]">
                             <span className="inline-flex items-center gap-1">
                               <Clock className="w-3.5 h-3.5" />
-                              <span>{retrieved || (lang === 'ne' ? 'मिति अज्ञात' : 'Date unknown')}</span>
+                              <span>{deadline || (lang === 'ne' ? 'मिति अज्ञात' : 'Date unknown')}</span>
                             </span>
                           </td>
                           <td className="py-3 text-right">
@@ -383,7 +386,7 @@ export function DofeSearchSection({ lotInputRef }) {
 
               <div className="md:hidden space-y-3">
                 {previewData.items.slice(0, 3).map((item) => {
-                  const retrieved = formatKathmanduDate(item.retrieved_at);
+                  const deadline = formatKathmanduDate(item.deadline_at);
                   const roleText =
                     item.jobs?.length > 1
                       ? `${item.jobs[0].skill_name} (+${item.jobs.length - 1})`
@@ -392,13 +395,13 @@ export function DofeSearchSection({ lotInputRef }) {
                     <div key={item.lot_no} className="rounded-xl border border-[#E1E8ED] p-3.5 space-y-1.5 text-xs">
                       <div className="flex justify-between font-bold text-[#0B252E]">
                         <span>Lot #{item.lot_no}</span>
-                        <span>{item.country || '—'}</span>
+                        <span>{item.country_name || '—'}</span>
                       </div>
-                      <div className="text-[#182532]">{item.employer_name || '—'}</div>
+                      <div className="text-[#182532]">{item.company_name || '—'}</div>
                       <div className="text-[#475569]">{roleText}</div>
                       <div className="flex justify-between items-center pt-1.5 border-t border-[#E1E8ED]">
                         <span className="text-[#64748B]">
-                          {retrieved || (lang === 'ne' ? 'मिति अज्ञात' : 'Date unknown')}
+                          {deadline || (lang === 'ne' ? 'मिति अज्ञात' : 'Date unknown')}
                         </span>
                         <Link
                           to={`/references/${encodeURIComponent(item.lot_no)}`}

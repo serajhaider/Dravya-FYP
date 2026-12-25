@@ -38,7 +38,7 @@ export function AskDravyaPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
-  const bottomRef = useRef(null);
+  const messagesRef = useRef(null);
   const activeConversationId = useRef(null);
   const conversationLoadSequence = useRef(0);
   const [archiveData, setArchiveData] = useState(null);
@@ -61,7 +61,7 @@ export function AskDravyaPage() {
       if (value) params.set(key, value);
     }
     params.set('page', String(archivePage));
-    params.set('page_size', '12');
+    params.set('page_size', searchParams.get('page_size') === '5' ? '5' : '12');
     setArchiveLoading(true);
     apiRequest(`/ai/dofe-archive?${params.toString()}`, { signal: controller.signal })
       .then((response) => {
@@ -120,8 +120,9 @@ export function AskDravyaPage() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeConv?.messages?.length]);
+    const pane = messagesRef.current;
+    if (pane) pane.scrollTop = archiveMode || !activeConv?.messages?.length ? 0 : pane.scrollHeight;
+  }, [activeConv?.id, activeConv?.messages?.length, archiveMode, archivePage]);
 
   const openConversation = async (id) => {
     const sequence = ++conversationLoadSequence.current;
@@ -270,7 +271,7 @@ export function AskDravyaPage() {
       method: 'PATCH',
       body: JSON.stringify({ accept_ai_consent: true }),
     });
-    setUser(updated);
+    setUser((current) => current?.id === updated.id ? updated : current);
   };
 
   const handleCopy = (msg) => {
@@ -280,9 +281,9 @@ export function AskDravyaPage() {
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-5 h-[calc(100vh-8.5rem)] min-h-[540px]">
+    <div className="grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-12 lg:grid-rows-1 gap-3 lg:gap-5 h-full min-h-0">
       {/* Sidebar */}
-      <div className="lg:col-span-3 bg-white rounded-2xl border border-[#E1E8ED] p-4 flex flex-col gap-3 shadow-sm">
+      <div className="min-h-0 min-w-0 max-lg:max-h-[28dvh] overflow-y-auto lg:col-span-3 bg-white rounded-2xl border border-[#E1E8ED] p-4 flex flex-col gap-3 shadow-sm">
         <button
           type="button"
           onClick={createNewConversation}
@@ -329,7 +330,7 @@ export function AskDravyaPage() {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-1 pt-2 border-t border-[#E1E8ED]">
+        <div className="lg:flex-1 lg:overflow-y-auto space-y-1 pt-2 border-t border-[#E1E8ED]">
           {conversations.map((c) => (
             <div
               key={c.id}
@@ -358,7 +359,7 @@ export function AskDravyaPage() {
       </div>
 
       {/* Chat Workspace */}
-      <div className="lg:col-span-9 bg-white rounded-2xl border border-[#E1E8ED] flex flex-col shadow-sm overflow-hidden">
+      <div className="min-h-0 min-w-0 lg:col-span-9 bg-white rounded-2xl border border-[#E1E8ED] flex flex-col shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E1E8ED] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#EAF7F4] text-[#087F83] flex items-center justify-center">
@@ -380,143 +381,144 @@ export function AskDravyaPage() {
           )}
         </div>
 
-        {aiStatus && !aiStatus.configured && (
-          <div className="m-4 p-4 rounded-xl bg-[#FFF7ED] border border-[#B76A18]/30 text-sm text-[#B76A18] flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span>
-              {lang === 'ne'
-                ? 'Ask Dravya AI अहिले सेटअप गरिएको छैन। कागजात प्रमाणीकरण र तुलना भने उपलब्ध छन्।'
-                : aiStatus.message}
-            </span>
-          </div>
-        )}
-
-        {user && !user.ai_consent_accepted_at && (
-          <div className="mx-4 mt-4 p-3.5 rounded-xl bg-[#F7F9FB] border border-[#E1E8ED] flex flex-wrap items-center justify-between gap-3 text-xs text-[#182532]">
-            <span>
-              {lang === 'ne'
-                ? `सूचना: Ask Dravya AI प्रयोग गर्दा तपाईंले समीक्षा गरेका केसका आवश्यक अंशहरू कन्फिगर गरिएको AI सेवा (${aiStatus?.provider || 'Gemini'}) मा पठाइन्छ।`
-                : `Notice: Using Ask Dravya AI sends relevant excerpts from your reviewed case fields to the configured AI provider (${aiStatus?.provider || 'Gemini'}).`}
-            </span>
-            <button
-              type="button"
-              onClick={handleAcceptConsent}
-              className="px-3 py-1.5 rounded-lg bg-[#087F83] text-white font-semibold"
-            >
-              {lang === 'ne' ? 'बुझें' : 'Acknowledge'}
-            </button>
-          </div>
-        )}
-
-        {archiveMode && (
-          <section className="mx-4 mt-4 rounded-xl border border-[#E1E8ED] bg-[#F7F9FB] p-4" aria-label={lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE archive'}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold text-[#10263A]">
-                {lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE lots'}
-                {archiveData ? ` · ${archiveData.total}` : ''}
-              </h2>
-            </div>
-            {archiveLoading && <p className="mt-2 text-xs text-[#64748B]">{lang === 'ne' ? 'लोड हुँदैछ...' : 'Loading archive...'}</p>}
-            {archiveError && (
-              <div role="alert" className="mt-2 flex items-center gap-3 text-sm text-[#9A5A12]">
-                <span>{archiveError}</span>
-                <button type="button" className="font-semibold underline" onClick={() => setArchiveRetry((value) => value + 1)}>
-                  {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Try again'}
-                </button>
-              </div>
-            )}
-            {archiveData && !archiveLoading && (
-              <>
-                <p className="mt-2 text-xs text-[#64748B]">
-                  {lang === 'ne'
-                    ? `${archiveData.total} लटमा पुष्टि भएका म्याद सकिएका छन्। अज्ञात वा स्रोतसँग नमिलेका म्याद समावेश छैनन्।`
-                    : `${archiveData.total} lots have confirmed expired deadlines. Unknown or conflicting dates are excluded.`}
-                </p>
-                <DofeResultList search={archiveData} lang={lang} />
-              </>
-            )}
-          </section>
-        )}
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {!activeConv?.messages?.length ? (
-            <div className="max-w-xl mx-auto py-8 text-center space-y-4">
-              <p className="text-sm text-[#64748B]">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" ref={messagesRef}>
+          {aiStatus && !aiStatus.configured && (
+            <div className="m-4 p-4 rounded-xl bg-[#FFF7ED] border border-[#B76A18]/30 text-sm text-[#B76A18] flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+              <span>
                 {lang === 'ne'
-                  ? 'आफ्नो अफर लेटर, करारपत्र, वा DOFE सन्दर्भबारे प्रश्न सोध्नुहोस्:'
-                  : 'Ask any question about your offer letter, contract, DOFE lot, or how to use Dravya:'}
-              </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {(SAMPLE_QUESTIONS[lang] || SAMPLE_QUESTIONS.en).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => handleSend(q)}
-                    className="px-3 py-1.5 rounded-full bg-[#F7F9FB] hover:bg-[#EAF7F4] border border-[#E1E8ED] text-xs text-[#10263A]"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
+                  ? 'Ask Dravya AI अहिले सेटअप गरिएको छैन। कागजात प्रमाणीकरण र तुलना भने उपलब्ध छन्।'
+                  : aiStatus.message}
+              </span>
             </div>
-          ) : (
-            activeConv.messages.map((m) => (
-              <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                    m.role === 'user'
-                      ? 'bg-[#10263A] text-white'
-                      : 'bg-[#F7F9FB] border border-[#E1E8ED] text-[#182532]'
-                  }`}
-                >
-                  {m.role === 'assistant' ? (
-                    <MarkdownMessage content={m.content} />
-                  ) : (
-                    <div className="whitespace-pre-wrap">{m.content}</div>
-                  )}
-                  {m.role === 'assistant' && (
-                    <div className="mt-2 pt-2 border-t border-[#E1E8ED]/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
-                      <div className="flex flex-wrap gap-1.5">
-                        {m.citations?.filter((citation) => !['dofe_search', 'dofe_actions'].includes(citation.type)).map((c, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded bg-white border border-[#E1E8ED]">
-                            {lang === 'ne' ? 'स्रोत:' : 'Source:'} {c.label}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(m)}
-                          className="inline-flex items-center gap-1 hover:text-[#10263A]"
-                        >
-                          <Copy className="w-3 h-3" /> {copiedId === m.id ? (lang === 'ne' ? 'प्रतिलिपि भयो' : 'Copied') : (lang === 'ne' ? 'प्रतिलिपि' : 'Copy')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleRetryLast}
-                          className="inline-flex items-center gap-1 hover:text-[#10263A]"
-                        >
-                          <RefreshCw className="w-3 h-3" /> {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Retry'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {m.role === 'assistant' && m.citations?.map((citation, index) => (
-                    <DofeResultList key={`${m.id}-dofe-${index}`} search={citation} lang={lang} />
+          )}
+
+          {user && !user.ai_consent_accepted_at && (
+            <div className="mx-4 mt-4 p-3.5 rounded-xl bg-[#F7F9FB] border border-[#E1E8ED] flex flex-wrap items-center justify-between gap-3 text-xs text-[#182532]">
+              <span>
+                {lang === 'ne'
+                  ? `सूचना: Ask Dravya AI प्रयोग गर्दा तपाईंले समीक्षा गरेका केसका आवश्यक अंशहरू कन्फिगर गरिएको AI सेवा (${aiStatus?.provider || 'Gemini'}) मा पठाइन्छ।`
+                  : `Notice: Using Ask Dravya AI sends relevant excerpts from your reviewed case fields to the configured AI provider (${aiStatus?.provider || 'Gemini'}).`}
+              </span>
+              <button
+                type="button"
+                onClick={handleAcceptConsent}
+                className="px-3 py-1.5 rounded-lg bg-[#087F83] text-white font-semibold"
+              >
+                {lang === 'ne' ? 'बुझें' : 'Acknowledge'}
+              </button>
+            </div>
+          )}
+
+          {archiveMode && (
+            <section className="mx-4 mt-4 rounded-xl border border-[#E1E8ED] bg-[#F7F9FB] p-4" aria-label={lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE archive'}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-[#10263A]">
+                  {lang === 'ne' ? 'म्याद सकिएका DOFE लट' : 'Expired DOFE lots'}
+                  {archiveData ? ` · ${archiveData.total}` : ''}
+                </h2>
+              </div>
+              {archiveLoading && <p className="mt-2 text-xs text-[#64748B]">{lang === 'ne' ? 'लोड हुँदैछ...' : 'Loading archive...'}</p>}
+              {archiveError && (
+                <div role="alert" className="mt-2 flex items-center gap-3 text-sm text-[#9A5A12]">
+                  <span>{archiveError}</span>
+                  <button type="button" className="font-semibold underline" onClick={() => setArchiveRetry((value) => value + 1)}>
+                    {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Try again'}
+                  </button>
+                </div>
+              )}
+              {archiveData && !archiveLoading && (
+                <>
+                  <p className="mt-2 text-xs text-[#64748B]">
+                    {lang === 'ne'
+                      ? `${archiveData.total} लटमा पुष्टि भएका म्याद सकिएका छन्। अज्ञात वा स्रोतसँग नमिलेका म्याद समावेश छैनन्।`
+                      : `${archiveData.total} lots have confirmed expired deadlines. Unknown or conflicting dates are excluded.`}
+                  </p>
+                  <DofeResultList search={archiveData} lang={lang} />
+                </>
+              )}
+            </section>
+          )}
+
+          <div className="p-5 space-y-4">
+            {!activeConv?.messages?.length ? (
+              <div className="max-w-xl mx-auto py-8 text-center space-y-4">
+                <p className="text-sm text-[#64748B]">
+                  {lang === 'ne'
+                    ? 'आफ्नो अफर लेटर, करारपत्र, वा DOFE सन्दर्भबारे प्रश्न सोध्नुहोस्:'
+                    : 'Ask any question about your offer letter, contract, DOFE lot, or how to use Dravya:'}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {(SAMPLE_QUESTIONS[lang] || SAMPLE_QUESTIONS.en).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleSend(q)}
+                      className="px-3 py-1.5 rounded-full bg-[#F7F9FB] hover:bg-[#EAF7F4] border border-[#E1E8ED] text-xs text-[#10263A]"
+                    >
+                      {q}
+                    </button>
                   ))}
                 </div>
               </div>
-            ))
-          )}
-          {sending && (
-            <div className="text-xs text-[#64748B] italic">
-              {lang === 'ne' ? 'Ask Dravya AI ले उत्तर तयार गर्दैछ...' : 'Ask Dravya AI is thinking...'}
-            </div>
-          )}
-          {error && (
-            <div className="p-3 rounded-xl bg-[#FEF2F2] text-[#C44848] text-xs">{error}</div>
-          )}
-          <div ref={bottomRef} />
+            ) : (
+              activeConv.messages.map((m) => (
+                <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      m.role === 'user'
+                        ? 'bg-[#10263A] text-white'
+                        : 'bg-[#F7F9FB] border border-[#E1E8ED] text-[#182532]'
+                    }`}
+                  >
+                    {m.role === 'assistant' ? (
+                      <MarkdownMessage content={m.content} />
+                    ) : (
+                      <div className="whitespace-pre-wrap">{m.content}</div>
+                    )}
+                    {m.role === 'assistant' && (
+                      <div className="mt-2 pt-2 border-t border-[#E1E8ED]/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                        <div className="flex flex-wrap gap-1.5">
+                          {m.citations?.filter((citation) => !['dofe_search', 'dofe_actions'].includes(citation.type)).map((c, i) => (
+                            <span key={i} className="px-2 py-0.5 rounded bg-white border border-[#E1E8ED]">
+                              {lang === 'ne' ? 'स्रोत:' : 'Source:'} {c.label}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(m)}
+                            className="inline-flex items-center gap-1 hover:text-[#10263A]"
+                          >
+                            <Copy className="w-3 h-3" /> {copiedId === m.id ? (lang === 'ne' ? 'प्रतिलिपि भयो' : 'Copied') : (lang === 'ne' ? 'प्रतिलिपि' : 'Copy')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRetryLast}
+                            className="inline-flex items-center gap-1 hover:text-[#10263A]"
+                          >
+                            <RefreshCw className="w-3 h-3" /> {lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Retry'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {m.role === 'assistant' && m.citations?.map((citation, index) => (
+                      <DofeResultList key={`${m.id}-dofe-${index}`} search={citation} lang={lang} />
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+            {sending && (
+              <div className="text-xs text-[#64748B] italic">
+                {lang === 'ne' ? 'Ask Dravya AI ले उत्तर तयार गर्दैछ...' : 'Ask Dravya AI is thinking...'}
+              </div>
+            )}
+            {error && (
+              <div className="p-3 rounded-xl bg-[#FEF2F2] text-[#C44848] text-xs">{error}</div>
+            )}
+          </div>
         </div>
 
         <form

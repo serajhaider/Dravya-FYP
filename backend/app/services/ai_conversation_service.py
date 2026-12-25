@@ -78,7 +78,7 @@ def _other_user_private_request(prompt: str) -> bool:
 def _normalized_search_text(prompt: str) -> str:
     nepali_digits = str.maketrans("०१२३४५६७८९", "0123456789")
     text = prompt.translate(nepali_digits).casefold()
-    return re.sub(r"[^\w\s]", " ", text).strip()
+    return re.sub(r"[^\w\s\u0900-\u097F]", " ", text).strip()
 
 
 def _extract_country(prompt: str) -> Optional[str]:
@@ -146,11 +146,11 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         or re.search(r"\b(?:deadline|date)s?\s+(?:is\s+)?(?:unknown|unverified|unconfirmed)\b", text)
         or any(phrase in raw for phrase in ("म्याद पुष्टि नभ", "अपुष्ट म्याद", "म्याद थाहा नभ"))
     )
-    asks_valid = bool(re.search(r"\b(?:valid|validate|unexpired|remaining deadline)\b", text)) or any(
-        phrase in raw for phrase in ("म्याद बाँकी", "myad baki")
+    asks_valid = bool(re.search(r"\b(?:valid|current|available|open|validate|unexpired|remaining deadline)\b", text)) or any(
+        phrase in raw for phrase in ("म्याद बाँकी", "हाल उपलब्ध", "myad baki")
     )
     asks_total_records = bool(
-        re.search(r"\b(?:total|collected|stored|database|all)\b", text)
+        re.search(r"\b(?:collected|stored|database)\b", text)
         and re.search(r"\b(?:dofe|lots?|records?|references?|jobs?)\b", text)
     ) or any(phrase in raw for phrase in ("कुल संकलित", "जम्मा लट", "संकलित अभिलेख"))
     asks_officially_open = ("official" in text or "officially" in text or "आधिकारिक" in raw) and any(
@@ -177,11 +177,16 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         ("today" in text or "आज" in raw or "aaja" in raw)
         and any(term in text or term in raw for term in ("deadline", "closing", "expire", "म्याद", "myad"))
     )
-    asks_latest = any(term in text for term in ("latest", "new list", "new lots", "recently added", "new dofe")) or any(
-        phrase in raw for phrase in ("नयाँ लट", "naya lot", "naya dofe")
+    asks_latest = (
+        bool(re.search(r"\bnew\b.*\b(?:jobs?|lots?|vacancies)\b", text))
+        or any(term in text for term in ("latest", "new list", "recently added", "new dofe"))
+        or any(phrase in raw for phrase in ("नयाँ लट", "नयाँ जागिर", "हालै थप", "naya lot", "naya dofe"))
     )
+    asks_soon = any(word in raw for word in ("closing soon", "expiring soon", "छिट्टै म्याद"))
     asks_search = bool(
-        re.search(r"\b(?:show|give|find|search|list|how many|count|details|tell me|only|what about|which)\b", text)
+        asks_valid or asks_latest or asks_soon or asks_closing_tomorrow or asks_closing_today
+        or asks_added_today or asks_expired
+        or re.search(r"\b(?:show|give|find|search|list|how many|count|details|tell me|only|what about|which)\b", text)
         or asks_total_records
         or asks_unknown
         or any(phrase in raw for phrase in ("देखाउनुहोस्", "खोज्नुहोस्", "कति वटा", "मात्र", "मात्रै", "dekhaunu", "dekhau", "dekhana", "kati"))
@@ -190,8 +195,8 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
             and any(term in text for term in ("dofe", "lot", "job", "jobs"))
         )
     )
-    lot_number_match = re.search(r"\b(?:lot\s*(?:no|number)?\s*#?\s*)([0-9]{3,})\b", text)
-    asks_lot = bool(lot_number_match and asks_search)
+    lot_number_match = re.search(r"\b(?:(?:lot|लट)\s*(?:no|number)?\s*#?\s*)([0-9]{3,})\b", text)
+    asks_lot = bool(lot_number_match)
     narrowing_request = (
         text.startswith(("only ", "what about "))
         or any(phrase in raw for phrase in ("केवल", "मात्र", "मात्रै", "ko matra"))
@@ -211,7 +216,8 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         and any(term in text for term in ("job", "jobs", "lot", "lots", "dofe", "काम", "रोजगारी"))
         and not narrowing_request
     )
-    if not has_dofe_query and not has_direct_filter_search and not is_follow_up:
+    if not (has_dofe_query or has_direct_filter_search or is_follow_up or asks_lot
+            or asks_closing_today or asks_closing_tomorrow or asks_soon):
         return None
 
     if asks_officially_open:
@@ -222,22 +228,26 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         category = "closing_tomorrow"
     elif asks_closing_today:
         category = "closing_today"
+    elif asks_soon:
+        category = "closing_soon"
     elif asks_expired and not is_not_expired:
         category = "expired"
     elif asks_unknown:
         category = "unknown"
-    elif is_not_expired or asks_valid:
-        category = "valid"
     elif asks_added_today:
         category = "added_today"
     elif asks_latest:
         category = "latest"
+    elif is_not_expired or asks_valid:
+        category = "valid"
     elif asks_total_records:
         category = "total"
     elif asks_lot:
-        category = (previous or {}).get("filters", {}).get("quick_filter", "valid")
+        category = "valid"
     elif is_follow_up:
         category = (previous or {}).get("filters", {}).get("quick_filter", "valid")
+        if category == "reference":
+            category = "valid"
     else:
         category = "valid"
 
@@ -245,8 +255,10 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         re.search(r"\b(?:how many|count)\b", text)
         or ("कति" in raw and any(term in raw for term in ("लट", "जागिर", "रोजगारी")))
     )
+    collected_today = asks_total_records and asks_added_today and count_request and not asks_valid
     return {
-        "category": category,
+        "category": "total" if collected_today else category,
+        "collected_today": collected_today,
         "country": country,
         "skill": skill,
         "lot_no": lot_number_match.group(1) if lot_number_match else None,
@@ -262,7 +274,7 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
 def _merge_dofe_filters(
     intent: dict[str, Any], previous_search: Optional[dict[str, Any]]
 ) -> tuple[str, dict[str, Optional[str]]]:
-    previous_filters = (previous_search or {}).get("filters", {})
+    previous_filters = (previous_search or {}).get("filters", {}) if intent["follow_up"] else {}
     category = "valid" if intent["clear_filters"] else intent["category"]
     filters: dict[str, Optional[str]] = {
         "quick_filter": category,
@@ -403,6 +415,11 @@ def _structured_reply(
             }
         return None
 
+    return _dofe_reply(intent, previous_search, language, dofe_db)
+
+
+def _dofe_reply(intent: dict[str, Any], previous_search: Optional[dict[str, Any]],
+                language: str, dofe_db: Optional[Session]) -> dict[str, Any]:
     if intent["category"] == "total":
         if dofe_db is None:
             return {
@@ -423,7 +440,18 @@ def _structured_reply(
                 ),
                 "citations": [],
             }
-        if language == "ne":
+        if intent.get("collected_today"):
+            collected = counts["collected_today_lots"]
+            first = counts["first_discovered_today_lots"]
+            eligible = counts["added_today_lots"]
+            content = (
+                f"नेपाल समयअनुसार आज {collected:,} लट संकलन गरिए। {first:,} लट पहिलो पटक थपिए, "
+                f"जसमध्ये {eligible:,} लटको आवेदन म्याद बाँकी छ।"
+                if language == "ne" else
+                f"Dravya observed {collected:,} distinct DOFE lots today in Nepal. "
+                f"{first:,} were first discovered today, including {eligible:,} with confirmed remaining application time."
+            )
+        elif language == "ne":
             content = (
                 f"DOFE डेटाबेसमा **{counts['total_collected_rows']:,}** संकलित पङ्क्ति छन्। "
                 f"तीमध्ये **{counts['latest_role_records']:,}** हालका पद-अभिलेख र "
@@ -500,6 +528,9 @@ def _structured_reply(
         }
 
     category, filters = _merge_dofe_filters(intent, previous_search)
+    if category == "unknown":
+        # An unverified reference is never a vacancy or a public search action.
+        intent["count"] = True
     if intent["clear_filters"]:
         page = 1
     elif intent["next_page"]:
@@ -519,7 +550,7 @@ def _structured_reply(
         if public_filter
         else "/ai?" + urlencode({"archive": "expired", **{key: value for key, value in filters.items() if key != "quick_filter" and value}})
     )
-    if intent["view_all"]:
+    if intent["view_all"] and category != "unknown":
         return {
             "content": (
                 "यहाँ तपाईंका सबै मिल्ने नतिजा हेर्नुहोस्।"
@@ -565,35 +596,23 @@ def _structured_reply(
             "citations": [],
         }
 
-    recent_fallback = result.get("recent_fallback") or {}
+    page = result["page"]
     active_filters = {key: value for key, value in filters.items() if value}
-    browse_params = {**active_filters, "page": "1"}
-    browse_url = (
-        "/references?" + urlencode(browse_params)
-        if category != "expired"
-        else "/ai?" + urlencode({"archive": "expired", **{key: value for key, value in active_filters.items() if key != "quick_filter"}})
-    )
     actions = []
-    if page > 1:
-        previous_params = {**active_filters, "page": str(page - 1)}
-        actions.append({
-            "label": "अघिल्लो" if language == "ne" else "Previous",
-            "href": ("/references?" + urlencode(previous_params)) if category != "expired" else ("/ai?" + urlencode({"archive": "expired", **{key: value for key, value in previous_params.items() if key != "quick_filter"}})),
-        })
-    if page * result["page_size"] < result["total"]:
-        next_params = {**active_filters, "page": str(page + 1)}
-        actions.append({
-            "label": "थप देखाउनुहोस्" if language == "ne" else "Show more",
-            "href": ("/references?" + urlencode(next_params)) if category != "expired" else ("/ai?" + urlencode({"archive": "expired", **{key: value for key, value in next_params.items() if key != "quick_filter"}})),
-        })
-    if result["total"]:
+    if result["total"] and category != "unknown":
         actions.append({"label": "सबै नतिजा हेर्नुहोस्" if language == "ne" else "View all results", "href": browse_url})
-    elif recent_fallback.get("total", 0):
-        recent_params = {**active_filters, "quick_filter": "latest", "page": "1"}
-        actions.append({
-            "label": "हालै थपिएका सन्दर्भ हेर्नुहोस्" if language == "ne" else "View recently added references",
-            "href": "/references?" + urlencode(recent_params),
-        })
+        if page > 1 or page * result["page_size"] < result["total"]:
+            # Keep the same page size as chat when following next/previous links.
+            for offset, label in ((-1, "अघिल्लो" if language == "ne" else "Previous"),
+                                  (1, "थप देखाउनुहोस्" if language == "ne" else "Show more")):
+                target = page + offset
+                if 1 <= target and (target - 1) * result["page_size"] < result["total"]:
+                    params = {**active_filters, "page": target, "page_size": result["page_size"]}
+                    if category == "expired":
+                        params.pop("quick_filter")
+                        params["archive"] = "expired"
+                    path = "/ai?" if category == "expired" else "/references?"
+                    actions.append({"label": label, "href": path + urlencode(params)})
 
     total = result["total"]
     if intent["count"]:
@@ -613,46 +632,24 @@ def _structured_reply(
             content = (
                 f"पुष्टि भएका बाँकी म्याद भएका {total} वटा लटमा {result['total_roles']} पद-अभिलेख भेटिए।"
                 if language == "ne"
-                else f"{total} lots ({result['total_roles']} latest role records) have confirmed remaining deadlines."
+                else f"{total} matching {'lot' if total == 1 else 'lots'} with confirmed remaining deadlines "
+                f"({result['total_roles']} {'position' if result['total_roles'] == 1 else 'positions'})."
             )
-    elif intent["clear_filters"]:
-        content = "फिल्टर हटाइयो। यहाँ म्याद बाँकी रहेका लट छन्।" if language == "ne" else "Filters cleared. Here are lots with confirmed remaining deadlines."
     elif total == 0:
         if category == "expired":
-            unknown_count = result["eligibility"]["exclusions"].get("unknown_deadline", 0)
-            content = (
-                f"पुष्टि भएका म्यादमध्ये सकिएका लट भेटिएनन्। {unknown_count} पदको म्याद पुष्टि गर्न सकिएन।"
-                if language == "ne"
-                else f"No expired lots were found among records with confirmed deadlines. {unknown_count} role deadlines could not be verified."
-            )
-        elif category == "unknown":
-            content = "पुष्टि नभएको म्यादका अभिलेख भेटिएनन्।" if language == "ne" else "No references with unverified deadlines matched these filters."
+            content = "म्याद सकिएको पुष्टि भएका लट भेटिएनन्।" if language == "ne" else "No confirmed expired lots matched."
         elif category in ("latest", "added_today"):
-            content = "यी सर्तसँग मिल्ने नयाँ संकलित अभिलेख भेटिएनन्।" if language == "ne" else "No newly discovered references matched these filters."
-        elif category == "published_today":
-            content = "आधिकारिक प्रकाशन मिति उपलब्ध छैन।" if language == "ne" else "Verified publication dates are unavailable."
-        elif recent_fallback.get("total", 0):
-            recent_total = recent_fallback["total"]
-            content = (
-                f"पुष्टि भएको बाँकी म्याद भएका लट भेटिएनन्। {recent_total} वटा हालै भेटिएका सन्दर्भ छन्, तर तिनलाई उपलब्ध रोजगारी पुष्टि गर्न सकिएको छैन।"
-                if language == "ne"
-                else f"No lots have verified remaining deadlines. There are {recent_total} recently discovered references, but they are not confirmed available vacancies."
-            )
+            content = "म्याद बाँकी रहेका नयाँ लट भेटिएनन्।" if language == "ne" else "No newly discovered references with confirmed remaining deadlines matched."
         else:
-            unknown_count = result["eligibility"]["exclusions"].get("unknown_deadline", 0)
-            content = (
-                f"यी सर्तसँग मिल्ने पुष्टि भएको म्याद भेटिएन। संकलित अभिलेखका {unknown_count} पदको म्याद पुष्टि गर्न सकिएन।"
-                if language == "ne"
-                else f"No matching lots have confirmed remaining deadlines. Deadlines could not be verified for {unknown_count} collected roles."
-            )
+            content = "म्याद बाँकी भएको पुष्टि भएका लट भेटिएनन्।" if language == "ne" else "No matching lots have confirmed remaining application deadlines."
     elif category == "expired":
-        content = f"म्याद सकिएका {total} वटा लटमध्ये पहिलो {len(result['items'])} वटा:" if language == "ne" else f"Here are the first {len(result['items'])} of {total} expired lots:"
+        content = f"म्याद सकिएका {total} वटा लटमध्ये {len(result['items'])} वटा:" if language == "ne" else f"Showing {len(result['items'])} of {total} expired lots."
     elif category == "latest":
         content = f"द्रव्यमा पछिल्लो पटक थपिएका {total} म्याद बाँकी लटमध्ये:" if language == "ne" else f"Here are the latest-added lots among {total} matching records:"
     elif category == "added_today":
         content = f"आज द्रव्यमा पहिलोपटक थपिएका {total} वटा लट:" if language == "ne" else f"{total} lots were first added to Dravya today:"
     else:
-        content = f"म्याद बाँकी रहेका {total} वटा लट भेटिए।" if language == "ne" else f"{total} lots have confirmed remaining deadlines."
+        content = f"म्याद बाँकी रहेका {total} वटा लट भेटिए।" if language == "ne" else f"{total} matching {'lot has a confirmed remaining deadline' if total == 1 else 'lots have confirmed remaining deadlines'}."
 
     citation = {
         "type": "dofe_search",
@@ -669,18 +666,7 @@ def _structured_reply(
         "page_size": result["page_size"],
         "response_type": "count" if intent["count"] else "list",
         "items": [] if intent["count"] else result["items"],
-        "recent_fallback": (
-            recent_fallback
-            if not intent["count"]
-            else None
-        ),
         "actions": actions,
-        "unknown_deadline_count": result["eligibility"]["exclusions"].get("unknown_deadline", 0),
-        "status_note": (
-            "हालको आधिकारिक भर्ना स्थिति पुष्टि गर्न सकिएन।"
-            if language == "ne"
-            else "Current official recruitment status is not verified."
-        ),
     }
     return {"content": content, "citations": [citation]}
 
@@ -700,7 +686,8 @@ class AiConversationService:
         }
 
     @staticmethod
-    def ask_public_help(prompt: str, language: str = "en", client_ip: str = "unknown") -> dict[str, Any]:
+    def ask_public_help(prompt: str, language: str = "en", client_ip: str = "unknown",
+                        dofe_db: Optional[Session] = None) -> dict[str, Any]:
         rate_limiter.check(f"ai-public:{client_ip}", limit=12, window_seconds=60)
         lang = "ne" if language == "ne" else "en"
         lowered = prompt.lower()
@@ -741,6 +728,16 @@ class AiConversationService:
                 "status": "requires_login",
                 "requires_login": True,
             }
+
+        intent = _dofe_intent(prompt, None)
+        if intent and not intent["follow_up"]:
+            if intent["category"] in {"expired", "unknown", "total"}:
+                return {
+                    "content": ("पुराना DOFE अभिलेख हेर्न साइन इन गर्नुहोस्।" if lang == "ne"
+                                else "Sign in to check historical DOFE records."),
+                    "citations": [], "status": "requires_login", "requires_login": True,
+                }
+            return {**_dofe_reply(intent, None, lang, dofe_db), "status": "completed", "requires_login": False}
 
         if any(word in lowered or word in prompt for word in ("lot", "lots", "dofe", "job", "jobs", "लट", "अभिलेख", "जागिर", "म्याद")):
             return {

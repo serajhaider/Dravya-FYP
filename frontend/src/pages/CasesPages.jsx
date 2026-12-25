@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, FileText, PlusCircle, RotateCcw, Save, Search } from 'lucide-react';
 import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
+import { useDofeRefresh } from '../features/dofe/useDofeRefresh';
 import { CaseSubNav } from '../components/CaseSubNav';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -137,7 +138,8 @@ export function CreateCasePage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
-  const [createdCaseId, setCreatedCaseId] = useState(null);
+  const [revision, refreshRole] = useDofeRefresh(selectedJob?.deadline_at, Boolean(lotNo && jobKey));
+  const unavailable = lang === 'ne' ? 'यो लट वा पदको आवेदन म्याद बाँकी रहेको पुष्टि भएन।' : 'This lot or role has no confirmed remaining application deadline.';
   const draftLoaded = useRef(false);
   const touchedFields = useRef(new Set());
 
@@ -172,6 +174,7 @@ export function CreateCasePage() {
   }, [form, draftKey]);
 
   useEffect(() => {
+    setSelectedJob(null);
     if (!lotNo || !jobKey || !draftLoaded.current) return;
     let active = true;
     apiRequest(`/references/${encodeURIComponent(lotNo)}`)
@@ -179,6 +182,7 @@ export function CreateCasePage() {
         const job = detail.jobs?.find((item) => item.job_key === jobKey);
         if (!job) throw new Error(lang === 'ne' ? 'छानिएको पद अब उपलब्ध छैन।' : 'The selected DOFE role is no longer available.');
         if (!active) return;
+        setError('');
         setSelectedJob(job);
         const defaults = {
           destination_country: job.country_name || detail.country_name || '',
@@ -189,7 +193,7 @@ export function CreateCasePage() {
           title: `${job.skill_name || 'Employment'} - ${job.country_name || detail.country_name || 'Offer'}`,
         };
         setForm((current) => {
-          const next = { ...current };
+          const next = { ...current, dofe_lot_no: detail.lot_no };
           Object.entries(defaults).forEach(([field, value]) => {
             if (!touchedFields.current.has(field) && !current[field]) next[field] = value;
           });
@@ -197,12 +201,12 @@ export function CreateCasePage() {
         });
       })
       .catch((err) => {
-        if (active) setError(err.message);
+        if (active) setError(err.status === 404 ? unavailable : (lang === 'ne' ? 'पद जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।' : err.message));
       });
     return () => {
       active = false;
     };
-  }, [lotNo, jobKey, lang, draftKey]);
+  }, [lotNo, jobKey, lang, draftKey, revision]);
 
   const updateField = (field, value) => {
     touchedFields.current.add(field);
@@ -215,26 +219,17 @@ export function CreateCasePage() {
     setError('');
     setSaving(true);
     try {
-      let caseId = createdCaseId;
-      if (!caseId) {
-        const created = await apiRequest('/cases', {
-          method: 'POST',
-          body: JSON.stringify(form),
-        });
-        caseId = created.id;
-        setCreatedCaseId(caseId);
-      }
-      if (selectedJob && lotNo && jobKey) {
-        await apiRequest(`/cases/${caseId}/reference`, {
-          method: 'POST',
-          body: JSON.stringify({ lot_no: lotNo, job_key: jobKey }),
-        });
-      }
+      // The API validates and saves this exact role and the case in one transaction.
+      const { id: caseId } = await apiRequest('/cases', {
+        method: 'POST',
+        body: JSON.stringify(jobKey ? { ...form, dofe_lot_no: lotNo, job_key: jobKey } : form),
+      });
       sessionStorage.removeItem(draftKey);
       sessionStorage.removeItem(touchedKey);
       navigate(`/cases/${caseId}/documents`);
     } catch (err) {
-      setError(err.message);
+      setError(err.status === 409 ? unavailable : (lang === 'ne' ? 'केस सुरक्षित गर्न सकिएन। फेरि प्रयास गर्नुहोस्।' : err.message));
+      if (err.status === 409 && jobKey) refreshRole();
     } finally {
       setSaving(false);
     }
@@ -329,6 +324,7 @@ export function CreateCasePage() {
           <label className="block text-sm font-medium text-[#10263A] mb-1">{lang === 'ne' ? 'DOFE लट नम्बर (ऐच्छिक)' : 'DOFE Lot Number (Optional)'}</label>
           <input
             placeholder="e.g. 245891"
+            readOnly={Boolean(jobKey)}
             value={form.dofe_lot_no}
             onChange={(e) => updateField('dofe_lot_no', e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED]"
@@ -345,22 +341,20 @@ export function CreateCasePage() {
         </div>
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || Boolean(jobKey && !selectedJob)}
           className="px-6 py-3 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white font-semibold disabled:opacity-60"
         >
           {saving
             ? lang === 'ne' ? 'बनाउँदैछ...' : 'Creating...'
-            : createdCaseId
-              ? lang === 'ne' ? 'फेरि प्रयास गर्नुहोस्' : 'Retry and continue'
-              : lang === 'ne' ? 'केस बनाउनुहोस् र कागजात अपलोड गर्नुहोस्' : 'Create Case & Upload Documents'}
+            : lang === 'ne' ? 'केस बनाउनुहोस् र कागजात अपलोड गर्नुहोस्' : 'Create Case & Upload Documents'}
         </button>
-        {createdCaseId && selectedJob && (
+        {jobKey && (
           <button
             type="button"
             onClick={() => {
-              sessionStorage.removeItem(draftKey);
-              sessionStorage.removeItem(touchedKey);
-              navigate(`/cases/${createdCaseId}/documents`);
+              updateField('dofe_lot_no', '');
+              setError('');
+              navigate('/cases/create', { replace: true });
             }}
             className="ml-3 text-sm font-semibold text-[#64748B] underline"
           >
@@ -373,6 +367,7 @@ export function CreateCasePage() {
 }
 
 export function CaseOverviewPage() {
+  const { lang } = useI18n();
   const { caseId } = useParams();
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
@@ -400,9 +395,13 @@ export function CaseOverviewPage() {
   const handleSave = async (e) => {
     e.preventDefault();
     setMsg('');
-    await apiRequest(`/cases/${caseId}`, { method: 'PATCH', body: JSON.stringify(form) });
-    setMsg('Case details updated.');
-    load();
+    try {
+      await apiRequest(`/cases/${caseId}`, { method: 'PATCH', body: JSON.stringify(form) });
+      setMsg(lang === 'ne' ? 'केसको विवरण अद्यावधिक भयो।' : 'Case details updated.');
+      load();
+    } catch (err) {
+      setMsg(lang === 'ne' ? 'केस अद्यावधिक भएन। लट र पदको म्याद जाँच्नुहोस्।' : err.message);
+    }
   };
 
   const handleArchiveToggle = async () => {
@@ -486,6 +485,7 @@ export function CaseOverviewPage() {
             <div>
               <label className="block text-xs font-medium text-[#64748B] mb-1">DOFE Lot No</label>
               <input
+                readOnly={Boolean(data.selected_reference_snapshot)}
                 value={form.dofe_lot_no}
                 onChange={(e) => setForm({ ...form, dofe_lot_no: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-xl border border-[#E1E8ED] text-sm"

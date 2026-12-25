@@ -7,7 +7,6 @@ import {
   FolderKanban,
   Globe,
   LayoutDashboard,
-  LogOut,
   PlusCircle,
   Receipt,
   Search,
@@ -19,7 +18,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 
-export function WorkerSidebar({ adminMode = false, open = false, onClose, onLogout }) {
+export function WorkerSidebar({ adminMode = false, open = false, onClose }) {
   const { t, lang } = useI18n();
   const { user } = useAuth();
 
@@ -49,11 +48,12 @@ export function WorkerSidebar({ adminMode = false, open = false, onClose, onLogo
 
   return (
     <aside
-      className={`no-print fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#10263A] text-slate-100 flex flex-col transition-transform duration-200 ${
-        open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+      id="workspace-sidebar"
+      className={`no-print fixed lg:static inset-y-0 left-0 z-50 w-64 min-h-0 shrink-0 bg-[#10263A] text-slate-100 flex flex-col transition-transform duration-200 ${
+        open ? 'translate-x-0' : 'invisible lg:visible -translate-x-full lg:translate-x-0'
       }`}
     >
-      <div className="h-16 px-5 flex items-center justify-between border-b border-slate-700/60">
+      <div className="h-16 shrink-0 px-5 flex items-center justify-between border-b border-slate-700/60">
         <Link to="/" className="flex items-center gap-2.5 font-bold text-white text-lg">
           <span className="w-8 h-8 rounded-lg bg-[#087F83] flex items-center justify-center">
             <ShieldCheck className="w-5 h-5" />
@@ -64,13 +64,13 @@ export function WorkerSidebar({ adminMode = false, open = false, onClose, onLogo
           type="button"
           className="lg:hidden text-slate-300"
           onClick={onClose}
-          aria-label="Close sidebar"
+          aria-label={lang === 'ne' ? 'मेनु बन्द गर्नुहोस्' : 'Close sidebar'}
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
+      <nav className="flex-1 min-h-0 p-3 space-y-1 overflow-y-auto" aria-label={lang === 'ne' ? 'कार्यस्थलको मेनु' : 'Workspace navigation'}>
         {links.map(({ to, label, Icon, exact }) => (
           <NavLink
             key={to}
@@ -103,18 +103,6 @@ export function WorkerSidebar({ adminMode = false, open = false, onClose, onLogo
           </div>
         )}
       </nav>
-
-      <div className="p-4 border-t border-slate-700/60 space-y-2">
-        <div className="text-xs text-slate-300 truncate">{user?.full_name}</div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>{t.nav.logout}</span>
-        </button>
-      </div>
     </aside>
   );
 }

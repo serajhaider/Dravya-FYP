@@ -52,12 +52,13 @@ def ai_status():
 
 
 @router.post("/public-help")
-def public_help(payload: AiMessageCreateRequest, request: Request):
+def public_help(payload: AiMessageCreateRequest, request: Request, dofe_db: Session = Depends(get_dofe_db)):
     client_ip = request.client.host if request.client else "unknown"
     return AiConversationService.ask_public_help(
         prompt=payload.content,
         language=payload.language,
         client_ip=client_ip,
+        dofe_db=dofe_db,
     )
 
 

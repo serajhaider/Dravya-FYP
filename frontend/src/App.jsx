@@ -53,6 +53,13 @@ function DofeSearchRedirect() {
   return <Navigate to={`/references${search || ''}`} replace />;
 }
 
+function ReferenceLayout() {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (user) return <RequireAuth><AppLayout /></RequireAuth>;
+  return <PublicLayout />;
+}
+
 function RequireAuth({ children, adminOnly = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
@@ -80,8 +87,6 @@ export default function App() {
               <Route path="/about" element={<AboutPage />} />
               <Route path="/how-it-works" element={<HowItWorksPage />} />
               <Route path="/features" element={<FeaturesPage />} />
-              <Route path="/references" element={<ReferencesPage />} />
-              <Route path="/references/:lot" element={<ReferenceDetailPage />} />
               <Route path="/dofe-search" element={<DofeSearchRedirect />} />
               <Route path="/contact" element={<ContactPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
@@ -92,6 +97,11 @@ export default function App() {
               <Route path="/verify-otp" element={<VerifyOtpPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+            </Route>
+
+            <Route element={<ReferenceLayout />}>
+              <Route path="/references" element={<ReferencesPage />} />
+              <Route path="/references/:lot" element={<ReferenceDetailPage />} />
             </Route>
 
             {/* Authenticated Worker Workspace */}

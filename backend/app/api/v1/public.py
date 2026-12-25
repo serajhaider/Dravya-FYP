@@ -33,8 +33,8 @@ def search_references(
         "added_today",
         "closing_today",
         "closing_tomorrow",
-        "unknown",
-    ] = "all",
+        "closing_soon",
+    ] = "valid",
     dofe_db: Session = Depends(get_dofe_db),
 ):
     response.headers["Cache-Control"] = "no-store"
@@ -77,7 +77,7 @@ def get_reference_detail(
     lot_no: str, response: Response, dofe_db: Session = Depends(get_dofe_db)
 ):
     response.headers["Cache-Control"] = "no-store"
-    detail = DofeOpenLotService.get_lot_detail(dofe_db, lot_no, include_raw=False)
+    detail = DofeOpenLotService.get_lot_detail(dofe_db, lot_no)
     if not detail.get("db_available"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

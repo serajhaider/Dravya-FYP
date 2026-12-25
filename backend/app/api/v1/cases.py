@@ -78,6 +78,7 @@ def list_cases(
 @router.post("/cases", status_code=status.HTTP_201_CREATED)
 def create_case(
     payload: CaseCreateRequest,
+    dofe_db: Session = Depends(get_dofe_db),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -90,6 +91,8 @@ def create_case(
         employer_name=payload.employer_name,
         recruitment_agency=payload.recruitment_agency,
         dofe_lot_no=payload.dofe_lot_no,
+        dofe_db=dofe_db,
+        job_key=payload.job_key,
         notes=payload.notes,
     )
     return {"id": case.id, "title": case.title, "status": case.status}
@@ -137,11 +140,12 @@ def get_case(case_id: int, current_user: User = Depends(get_current_user), db: S
 def update_case(
     case_id: int,
     payload: CaseUpdateRequest,
+    dofe_db: Session = Depends(get_dofe_db),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
-    updated = VerificationCaseService.update_case(db, c, current_user, payload.model_dump(exclude_unset=True))
+    updated = VerificationCaseService.update_case(db, c, current_user, payload.model_dump(exclude_unset=True), dofe_db)
     return {"id": updated.id, "title": updated.title, "status": updated.status}
 
 

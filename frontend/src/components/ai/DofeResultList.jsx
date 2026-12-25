@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 function decodeText(value) {
@@ -96,15 +96,32 @@ function ResultCard({ lot, search, lang }) {
 }
 
 export function DofeResultList({ search, lang = 'en' }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!search?.items?.length || search.search_type === 'expired') return;
+    const deadlines = search.items.flatMap((lot) => (lot.jobs || []).map((job) => Date.parse(job.deadline_at)))
+      .filter((at) => at > now);
+    if (!deadlines.length) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(86400000, Math.max(1, Math.min(...deadlines) - Date.now())));
+    const update = () => setNow(Date.now());
+    window.addEventListener('focus', update);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, [now, search]);
   if (!search || (
     search.type !== 'dofe_search'
     && search.type !== 'dofe_actions'
     && !search.search_type
   )) return null;
-  const items = Array.isArray(search.items) ? search.items : [];
-  const recentItems = Array.isArray(search.recent_fallback?.items)
-    ? search.recent_fallback.items
-    : [];
+  const results = Array.isArray(search.items) ? search.items : [];
+  const items = search.search_type === 'expired' ? results : results.flatMap((lot) => {
+    if (lot.deadline_status !== 'valid' || search.search_type === 'unknown') return [];
+    const jobs = (lot.jobs || []).filter((job) => job.deadline_status === 'valid' && Date.parse(job.deadline_at) > now);
+    if (!jobs.length) return [];
+    return [{ ...lot, jobs, deadline_at: new Date(Math.min(...jobs.map((job) => Date.parse(job.deadline_at)))) }];
+  });
   const actions = Array.isArray(search.actions) ? search.actions : [];
 
   return (
@@ -112,28 +129,6 @@ export function DofeResultList({ search, lang = 'en' }) {
       {items.map((lot) => (
         <ResultCard key={lot.lot_no} lot={lot} search={search} lang={lang} />
       ))}
-      {recentItems.length > 0 && (
-        <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-          <div>
-            <h4 className="text-xs font-bold text-[#10263A]">
-              {lang === 'ne' ? 'हालै थपिएका सन्दर्भ (उपलब्धता अपुष्ट)' : 'Recently Added References (availability unverified)'}
-            </h4>
-            <p className="mt-1 text-[11px] text-[#64748B]">
-              {lang === 'ne'
-                ? 'यी अभिलेख हाल उपलब्ध रोजगारीको प्रमाण होइनन्।'
-                : 'These collected references are not proof of currently available vacancies.'}
-            </p>
-          </div>
-          {recentItems.map((lot) => (
-            <ResultCard
-              key={`recent:${lot.lot_no}`}
-              lot={lot}
-              search={{ ...search.recent_fallback, search_type: 'latest' }}
-              lang={lang}
-            />
-          ))}
-        </div>
-      )}
       {!items.length && search.response_type !== 'count' && search.total > 0 && (
         <p className="text-xs text-[#64748B]">
           {lang === 'ne' ? 'थप नतिजा खोल्न तलको बटन प्रयोग गर्नुहोस्।' : 'Use the action below to open the matching results.'}

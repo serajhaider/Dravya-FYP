@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import { I18nProvider } from '../context/I18nContext';
 import { ReferencesPage } from '../pages/ReferencesPage';
@@ -16,7 +16,9 @@ function PageParam() {
 }
 
 function lot(number) {
+  const deadline = new Date(Date.now() + 60000).toISOString();
   return {
+    deadline_status: 'valid',
     lot_no: String(number),
     country_name: 'Qatar',
     company_name: `Employer ${number}`,
@@ -24,13 +26,15 @@ function lot(number) {
     job_count: 1,
     jobs: [
       {
+        deadline_status: 'valid',
+        deadline_at: deadline,
         job_key: `job-${number}`,
         skill_name: 'Waiter',
         salary_text: '1400',
         currency: 'QAR',
       },
     ],
-    deadline_at: '2026-12-21T09:00:00+05:45',
+    deadline_at: deadline,
     retrieved_at: null,
   };
 }
@@ -56,6 +60,7 @@ function renderReferences(initialEntry = '/references') {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   apiRequestMock.mockReset();
   localStorage.clear();
 });
@@ -109,5 +114,67 @@ describe('DOFE reference pagination', () => {
     expect(await screen.findByText('Reference search failed.')).toBeInTheDocument();
     expect(screen.queryByText('No matching open lots found.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('current DOFE search', () => {
+  it('refreshes an empty page and its suggestions when new evidence arrives', async () => {
+    vi.useFakeTimers();
+    let available = false;
+    apiRequestMock.mockImplementation(async path => path.startsWith('/references/options')
+      ? { countries: available ? ['Qatar'] : [], roles: [], families: [] }
+      : { total: Number(available), page_size: 12, items: available ? [lot(51)] : [] });
+    await act(async () => { renderReferences(); });
+    expect(screen.queryByText('Employer 51')).toBeNull();
+    available = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+    expect(screen.getByText('Employer 51')).toBeInTheDocument();
+    fireEvent.focus(screen.getByLabelText('Country'));
+    expect(screen.getByRole('option', { name: 'Qatar' })).toBeInTheDocument();
+  });
+
+  it('clears expired results, counts and suggestions without a click, then rechecks on focus', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-25T23:59:00+05:45'));
+    const midnight = new Date(Date.now() + 60000);
+    let calls = 0;
+    apiRequestMock.mockImplementation(async (path) => {
+      const open = Date.now() < midnight.getTime();
+      const refresh_at = open ? midnight.toISOString() : null;
+      if (path === '/references/options') {
+        return { countries: open ? ['Qatar'] : [], roles: open ? ['Waiter'] : [], families: [], refresh_at };
+      }
+      calls += 1;
+      return { total: open ? 1 : 0, page: 1, page_size: 12, items: open ? [lot(1)] : [], refresh_at,
+        recent_fallback: { items: [lot(99)], total: 1 } };
+    });
+    await act(async () => { renderReferences(); });
+    expect(screen.getByRole('button', { name: 'All Valid Lots' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Employer 1')).toBeInTheDocument();
+    expect(screen.getByText('1 matching lot')).toBeInTheDocument();
+    fireEvent.focus(screen.getByLabelText('Country'));
+    expect(screen.getByRole('option', { name: 'Qatar' })).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60002); });
+    expect(screen.queryByText('Employer 1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Employer 99')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Qatar' })).not.toBeInTheDocument();
+    expect(screen.queryByText('1 matching lot')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Official DOFE portal' })).toHaveAttribute('href', 'https://foreignjob.dofe.gov.np/');
+    expect(calls).toBe(2);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(calls).toBe(3);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+    expect(calls).toBe(4);
+  });
+
+  it('keeps a quick filter on an exact lot search and normalizes Nepali digits', async () => {
+    apiRequestMock.mockImplementation(async (path) => path.endsWith('/options')
+      ? { countries: [], roles: [], families: [] } : { items: [], total: 0, page_size: 12 });
+    renderReferences('/references?quick_filter=latest');
+    await screen.findByText('Refresh');
+    fireEvent.change(screen.getByPlaceholderText('Lot Number'), { target: { value: '१२३४' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(apiRequestMock.mock.calls.some(([path]) =>
+      path.includes('lot_no=1234') && path.includes('quick_filter=latest'))).toBe(true));
   });
 });

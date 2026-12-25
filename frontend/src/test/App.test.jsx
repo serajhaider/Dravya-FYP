@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { I18nProvider } from '../context/I18nContext';
@@ -57,8 +57,8 @@ describe('Dravya Bilingual Homepage & Checklist UI', () => {
   beforeEach(() => {
     localStorage.clear();
   });
-  it('renders Pokhara hero and switches between English and Nepali', () => {
-    render(
+  it('renders Pokhara hero and switches between English and Nepali', async () => {
+    await act(async () => render(
       <I18nProvider>
         <AuthProvider>
           <MemoryRouter>
@@ -67,7 +67,7 @@ describe('Dravya Bilingual Homepage & Checklist UI', () => {
           </MemoryRouter>
         </AuthProvider>
       </I18nProvider>,
-    );
+    ));
 
     expect(screen.getByText('Check your offer.')).toBeInTheDocument();
     expect(screen.getByText('Compare your contract.')).toBeInTheDocument();
@@ -77,8 +77,8 @@ describe('Dravya Bilingual Homepage & Checklist UI', () => {
     expect(screen.getByText('करारपत्रसँग दाँज्नुहोस्।')).toBeInTheDocument();
   });
 
-  it('generates two questions when 7 of 9 checklist items are checked and preserves checks across language switch', () => {
-    render(
+  it('generates two questions when 7 of 9 checklist items are checked and preserves checks across language switch', async () => {
+    await act(async () => render(
       <I18nProvider>
         <AuthProvider>
           <MemoryRouter>
@@ -87,7 +87,7 @@ describe('Dravya Bilingual Homepage & Checklist UI', () => {
           </MemoryRouter>
         </AuthProvider>
       </I18nProvider>,
-    );
+    ));
 
     const checkboxes = screen.getAllByRole('checkbox');
     expect(checkboxes.length).toBe(9);

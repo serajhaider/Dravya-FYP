@@ -1,4 +1,5 @@
 import hashlib
+from html import unescape
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,8 @@ DATE_FORMATS = (
     "%m/%d/%Y %I:%M %p",
     "%m/%d/%Y",
 )
+RECENT_DAYS = 7
+APPLICATION_FIELDS = ("applicationDeadline", "applicationDeadlineAt", "application_deadline_at")
 QUICK_FILTERS = {
     "all",
     "valid",
@@ -32,8 +35,7 @@ QUICK_FILTERS = {
     "latest",
     "added_today",
     "unknown",
-    "reference",
-    "published_today",
+    "closing_soon",
     "closing_today",
     "closing_tomorrow",
 }
@@ -108,7 +110,7 @@ def _local_now(value: Optional[datetime] = None) -> datetime:
 
 
 def parse_deadline(value: Any) -> Optional[datetime]:
-    """Parse the collected DOFE deadLineDate format, treating its local wall time as Nepal time."""
+    """Parse a source timestamp, treating its local wall time as Nepal time."""
     if isinstance(value, datetime):
         return value.replace(tzinfo=NEPAL_TZ) if value.tzinfo is None else value.astimezone(NEPAL_TZ)
     if not isinstance(value, str) or not value.strip():
@@ -123,6 +125,8 @@ def parse_deadline(value: Any) -> Optional[datetime]:
         except ValueError:
             continue
     if parsed is None:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?", raw):
+            return None
         try:
             parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         except ValueError:
@@ -131,7 +135,7 @@ def parse_deadline(value: Any) -> Optional[datetime]:
             parsed = parsed.replace(tzinfo=NEPAL_TZ)
         else:
             parsed = parsed.astimezone(NEPAL_TZ)
-        if len(raw) == 10:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
             parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
         return parsed
 
@@ -146,7 +150,7 @@ def normalize_lot_number(value: str) -> str:
 
 
 def _normal_text(value: Any) -> str:
-    value = re.sub(r"[^\w\s]", " ", str(value or "").casefold())
+    value = re.sub(r"[^\w\s\u0900-\u097F]", " ", str(value or "").casefold())
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -182,33 +186,96 @@ def _stable_job_key(
     return f"{lot_no}::{digest}"
 
 
-def _status_is_closed(raw: dict[str, Any]) -> bool:
-    closed_terms = ("closed", "expired", "cancelled", "canceled", "withdrawn", "rejected", "inactive", "अमान्य")
-    status_keys = {"jobstatus", "lotstatus"}
-    for key, value in raw.items():
-        normalized_key = re.sub(r"[^a-z]", "", str(key).casefold())
-        if normalized_key in status_keys and _normal_text(value) in closed_terms:
-            return True
-        if normalized_key == "isopen" and value is False:
-            return True
-    return False
+def _plain_text(value: str) -> str:
+    # Some employer names are entity-encoded twice. Return text for React to escape.
+    return unescape(unescape(value)).strip()
 
 
 def _official_status(raw: dict[str, Any]) -> Optional[str]:
-    status_keys = {"jobstatus", "lotstatus"}
-    open_terms = {"open", "active", "available", "प्रकाशित", "खुला"}
-    closed_terms = {"closed", "expired", "cancelled", "canceled", "withdrawn", "inactive", "बन्द"}
+    opened = False
     for key, value in raw.items():
-        normalized_key = re.sub(r"[^a-z]", "", str(key).casefold())
-        normalized_value = _normal_text(value)
-        if normalized_key in status_keys:
-            if normalized_value in open_terms:
-                return "open"
-            if normalized_value in closed_terms:
+        key = str(key).replace("_", "").casefold()
+        term = str(value).strip().casefold()
+        if key in {"jobstatus", "lotstatus", "recruitmentstatus", "applicationstatus"}:
+            if term in {"closed", "expired", "cancelled", "canceled", "withdrawn",
+                        "rejected", "inactive", "अमान्य", "बन्द", "रद्द", "फिर्ता"}:
                 return "closed"
-        if normalized_key == "isopen" and isinstance(value, bool):
-            return "open" if value else "closed"
-    return None
+            opened |= term in {"open", "active", "available", "खुला"}
+        if key == "isopen" and term in {"false", "0"}:
+            return "closed"
+        if key in {"isclosed", "iscancelled", "iscanceled", "iswithdrawn"} and term in {"true", "1"}:
+            return "closed"
+        opened |= key == "isopen" and term in {"true", "1"}
+    return "open" if opened else None
+
+
+def _same_listing(raw: dict[str, Any], source: dict[str, Any]) -> bool:
+    def canonical(value):
+        return " ".join(_plain_text(str(value or "")).casefold().split())
+
+    return all(canonical(raw.get(column)) and canonical(raw[column]) == canonical(source.get(field))
+               for column, field in (("lot_no", "lotNo"), ("lot_detail_id", "lotDetailID"),
+                                     ("skill_name", "skillName"), ("country_name", "countryName"),
+                                     ("company_name", "companyName")))
+
+
+def _application_evidence(raw: dict[str, Any], as_of: Optional[datetime] = None) -> tuple[Optional[datetime], Optional[str], bool]:
+    """Only explicit application fields on the official role, or matched n8n evidence.
+
+    deadLineDate tracks approval plus three years on the comparable sample.
+    Never fall back to it, the interview, or the historical countdown.
+    """
+    status = _official_status(raw)
+    values = [raw[key] for key in APPLICATION_FIELDS if key in raw]
+    if "lotNo" in raw and not _same_listing(raw, raw):
+        return None, status, True
+    evidence = raw.get("dravyaApplication")
+    if evidence is not None:
+        if not isinstance(evidence, dict):
+            return None, status, True
+        observed = parse_deadline(evidence.get("observedAt"))
+        last_seen = raw.get("last_seen_at")
+        if (
+            not _same_listing(raw, evidence)
+            or not all(re.fullmatch(r"[1-9]\d*", str(evidence.get(k))) for k in ("skillID", "masterLotID", "lotDetailID"))
+            or evidence.get("sourceUrl") != f"https://foreignjob.dofe.gov.np/Home/Detail/{raw.get('lot_detail_id')}"
+            or not observed or observed > _local_now(as_of)
+            or not re.search(r"(?:Z|[+-]\d{2}:\d{2})$", str(evidence.get("observedAt")))
+            or (isinstance(last_seen, datetime) and observed < _local_now(last_seen))
+        ):
+            return None, status, True
+        if status != "closed":
+            status = _official_status(evidence) or status
+        if (evidence.get("confirmed") is not True or evidence.get("conflict")
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2}))?", str(evidence.get("deadline")))
+                or " ".join(str(evidence.get("label")).casefold().split()) not in {
+                    "application deadline", "apply by", "आवेदन दिने अन्तिम मिति"
+                }):
+            return None, status, True
+        values.append(evidence.get("deadline"))
+        if "values" in evidence:
+            if not isinstance(evidence["values"], list) or not evidence["values"]:
+                return None, status, True
+            values.extend(evidence["values"])
+    deadlines = {parse_deadline(value) for value in values}
+    if len(deadlines) != 1 or None in deadlines:
+        return None, status, bool(values)
+    return deadlines.pop(), status, False
+
+
+def _is_recent(first_seen: Optional[datetime], now: datetime) -> bool:
+    if not first_seen:
+        return False
+    first = _local_now(first_seen)
+    return first <= now and (now.date() - first.date()).days < RECENT_DAYS
+
+
+def _refresh_at(roles: list[dict[str, Any]], now: datetime) -> str:
+    # Include off-page roles so totals, page boundaries and suggestions change together.
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return min((role["deadline_datetime"] for role in roles
+                if role["deadline_status"] == "valid" and role["deadline_datetime"] < midnight),
+               default=midnight).isoformat()
 
 
 def _deadline_conflicts_with_source_label(
@@ -220,14 +287,18 @@ def _deadline_conflicts_with_source_label(
     if not isinstance(label, str) or not isinstance(observed_at, datetime):
         return False
     normalized = _normal_text(label)
-    if normalized == "today":
+    if normalized in {"today", "आज"}:
         expected_date = _local_now(observed_at).date()
+    elif normalized in {"tomorrow", "भोलि"}:
+        expected_date = _local_now(observed_at).date() + timedelta(days=1)
     else:
         match = re.fullmatch(r"(\d+)\s+days?", normalized)
         if not match:
             return False
+        if len(match.group(1)) > 5:
+            return True
         expected_date = _local_now(observed_at).date() + timedelta(days=int(match.group(1)))
-    return abs((deadline.astimezone(NEPAL_TZ).date() - expected_date).days) > 1
+    return deadline.astimezone(NEPAL_TZ).date() != expected_date
 
 
 def _deadline_matches_approval_validity_window(
@@ -240,7 +311,7 @@ def _deadline_matches_approval_validity_window(
         expected = approval.replace(year=approval.year + 3)
     except ValueError:
         return False
-    return deadline.astimezone(NEPAL_TZ) == expected.astimezone(NEPAL_TZ)
+    return deadline.astimezone(NEPAL_TZ).date() == expected.astimezone(NEPAL_TZ).date()
 
 
 def _classify_deadline(
@@ -262,6 +333,8 @@ def _classify_deadline(
 
 
 def _classify_lot_deadline_status(roles: list[dict[str, Any]]) -> str:
+    if roles and all(role.get("deadline_status") == "closed" for role in roles):
+        return "closed"
     if roles and all(role.get("deadline_status") == "expired" for role in roles):
         return "expired"
     if any(role.get("deadline_status") == "valid" for role in roles):
@@ -294,10 +367,11 @@ class DofeOpenLotService:
 
     @classmethod
     def _latest_roles(
-        cls, db: Session, as_of: Optional[datetime] = None
+        cls, db: Session, as_of: Optional[datetime] = None, *, require_evidence: bool = False
     ) -> tuple[bool, list[dict[str, Any]], dict[str, Any]]:
         schema_cols = DofeReferenceService.inspect_schema_columns(db)
-        columns = set(schema_cols.get("dofe_lots", []))
+        source = "dofe_search_listings" if "dofe_search_listings" in schema_cols else "dofe_lots"
+        columns = set(schema_cols.get(source, []))
         if "dofe_lots" not in schema_cols:
             return False, [], {"missing_lot_source": True}
 
@@ -325,10 +399,20 @@ class DofeOpenLotService:
         if "lot_no" not in selected or "skill_name" not in selected:
             return False, [], {"missing_lot_columns": True}
 
+        # Keep every observation for candidate lots. Filtering individual rows here
+        # could resurrect an older deadline or reset the lot's discovery timestamp.
+        query = f"SELECT {', '.join(selected)} FROM public.{source}"
+        params = {}
+        if require_evidence and "raw_json" in columns:
+            query += f"""
+                WHERE lot_no IN (
+                    SELECT lot_no FROM public.{source}
+                    WHERE CAST(raw_json AS jsonb) ?| CAST(:evidence_keys AS text[])
+                )
+            """
+            params["evidence_keys"] = [*APPLICATION_FIELDS, "dravyaApplication"]
         try:
-            rows = db.execute(
-                text(f"SELECT {', '.join(selected)} FROM public.dofe_lots")
-            ).mappings().all()
+            rows = db.execute(text(query), params).mappings().all()
         except SQLAlchemyError as exc:
             logger.warning("Read-only DOFE reference query failed (%s).", type(exc).__name__)
             return False, [], {"query_failed": True}
@@ -349,7 +433,7 @@ class DofeOpenLotService:
         reference_details_by_lot: dict[str, dict[str, Any]] = {}
         reference_details_by_role: dict[tuple[str, str], dict[str, Any]] = {}
         reference_columns = set(schema_cols.get("dofe_reference_jobs", []))
-        if {"lot_no", "approved_date_text"}.issubset(reference_columns):
+        if rows and {"lot_no", "skill_name"}.issubset(reference_columns):
             reference_selected = [
                 column
                 for column in (
@@ -363,6 +447,8 @@ class DofeOpenLotService:
                     "country",
                     "salary_text",
                     "currency",
+                    "approved_men", "approved_women", "service_charge_text",
+                    "contract_period_years", "accommodation", "food_facility",
                     "updated_at",
                 )
                 if column in reference_columns
@@ -373,7 +459,7 @@ class DofeOpenLotService:
                     text(
                         f"SELECT {', '.join(reference_selected)} "
                         f"FROM public.dofe_reference_jobs "
-                        f"WHERE approved_date_text IS NOT NULL{order_by}"
+                        f"{order_by}"
                     )
                 ).mappings().all()
                 for detail in details:
@@ -393,6 +479,7 @@ class DofeOpenLotService:
                     type(exc).__name__,
                 )
 
+        lot_statuses = {}
         for row in rows:
             lot_no = normalize_lot_number(str(row.get("lot_no") or ""))
             if not lot_no:
@@ -404,124 +491,107 @@ class DofeOpenLotService:
             if isinstance(last_seen, datetime):
                 last_seen_by_lot[lot_no] = max(last_seen_by_lot.get(lot_no, last_seen), last_seen)
 
-            title = str(row.get("skill_name") or "").strip()
-            identity = _role_identity(title)
+            title = _plain_text(str(row.get("skill_name") or ""))
+            if not title:
+                continue
+            key = (lot_no, _role_identity(title))
             raw = _parse_json_field(row.get("raw_json"))
-            raw = raw if isinstance(raw, dict) else {}
-            reference_detail = reference_details_by_role.get(
-                (lot_no, identity), reference_details_by_lot.get(lot_no, {})
-            )
-            for source_field, target_field in (
-                ("approved_date_text", "approved_date_text"),
-                ("recruitment_agency", "recruitment_agency"),
-                ("source_url", "source_url"),
-                ("source_accessed_at", "source_detail_accessed_at"),
-                ("employer_name", "employer_name"),
-                ("country", "country"),
-                ("salary_text", "salary_text"),
-                ("currency", "currency"),
-            ):
-                if reference_detail.get(source_field) not in (None, ""):
-                    raw.setdefault(target_field, reference_detail[source_field])
-            key = (lot_no, identity)
+            merged = dict(raw) if isinstance(raw, dict) else {}
+            merged.update({name: row[name] for name in selected if name != "raw_json" and row.get(name) is not None})
+            merged.update(lot_no=lot_no, skill_name=title)
             if isinstance(first_seen, datetime):
                 first_seen_by_role[key] = min(first_seen_by_role.get(key, first_seen), first_seen)
             previous = latest_by_role.get(key)
-            current_seen = last_seen or datetime.min.replace(tzinfo=timezone.utc)
-            previous_seen = (previous or {}).get("_last_seen_at") or datetime.min.replace(tzinfo=timezone.utc)
-            if previous is None or current_seen >= previous_seen:
-                merged = dict(raw)
-                merged.update({name: row.get(name) for name in selected if row.get(name) is not None})
-                latest_by_role[key] = {
-                    "lot_no": lot_no,
-                    "title": title,
-                    "raw": merged,
-                    "_first_seen_at": first_seen,
-                    "_last_seen_at": last_seen,
-                }
+            seen = last_seen or first_seen or datetime.min.replace(tzinfo=timezone.utc)
+            lot_status = _official_status({k: v for k, v in merged.items() if k.lower().replace("_", "") == "lotstatus"})
+            if lot_status:
+                # A closure on the lot applies to sibling positions as well.
+                lot_statuses[lot_no] = max(lot_statuses.get(lot_no, (seen, False)), (seen, lot_status == "closed"))
+            if previous and seen < previous["seen"]:
+                continue
+            evidence = _application_evidence(merged, now)
+            ad = merged.get("dravyaApplication")
+            if isinstance(ad, dict) and evidence[1] == "closed" and _official_status({"lotStatus": ad.get("lotStatus")}) == "closed":
+                lot_statuses[lot_no] = max(lot_statuses.get(lot_no, (seen, True)), (seen, True))
+            if previous and seen == previous["seen"]:
+                other = previous["evidence"]
+                if "closed" in (other[1], evidence[1]):
+                    evidence = (None, "closed", False)
+                elif other[0] != evidence[0] or other[2]:
+                    evidence = (None, None, True)
+                if int(previous["raw"].get("lot_detail_id") or 0) > int(merged.get("lot_detail_id") or 0):
+                    merged = previous["raw"]
+            latest_by_role[key] = {"raw": merged, "seen": seen, "evidence": evidence}
 
         current_roles = []
-        for (lot_no, _), row in latest_by_role.items():
-            deadline_raw = row["raw"].get("deadline_date_text")
-            deadline = parse_deadline(deadline_raw)
-            observed_at = row["_last_seen_at"] or row["_first_seen_at"]
-            deadline_label = row["raw"].get("deadline_label")
-            source_conflict = bool(
-                deadline
-                and _deadline_conflicts_with_source_label(deadline, deadline_label, observed_at)
-            )
-            official_status = _official_status(row["raw"])
-            is_closed = _status_is_closed(row["raw"])
-            approval_date = next(
-                (
-                    value
-                    for key, value in row["raw"].items()
-                    if re.sub(r"[^a-z]", "", str(key).casefold())
-                    in {"approveddate", "approveddatetext", "approvaldate"}
-                    and value not in (None, "")
-                ),
-                None,
-            )
-            approval_window_match = _deadline_matches_approval_validity_window(
-                deadline, approval_date
-            )
-            deadline_status, deadline_status_reason = _classify_deadline(
-                deadline, deadline_label, observed_at, now, approval_date
-            )
-            if approval_window_match:
-                exclusions["approval_validity_window_match"] += 1
-            if deadline_status == "unknown":
-                exclusions["unknown_deadline"] += 1
-                if source_conflict:
-                    exclusions["conflicting_source_date"] += 1
-            elif deadline_status == "expired":
-                exclusions["expired"] += 1
-            if is_closed:
+        for key, row in latest_by_role.items():
+            lot_no = key[0]
+            raw = row["raw"]
+            # Never copy pay, fees or contract terms from a different position.
+            detail = reference_details_by_role.get(key, {})
+            if any(detail.get(a) and raw.get(b) and _normal_text(_plain_text(detail[a])) != _normal_text(_plain_text(raw[b]))
+                   for a, b in (("employer_name", "company_name"), ("country", "country_name"))):
+                detail = {}
+            for field, value in detail.items():
+                if value is not None:
+                    raw.setdefault(field, value)
+            for field in ("recruitment_agency", "approved_date_text"):
+                raw.setdefault(field, reference_details_by_lot.get(lot_no, {}).get(field))
+            deadline, official_status, conflict = row["evidence"]
+            ad = raw.get("dravyaApplication")
+            approval = raw.get("approved_date_text") or raw.get("approvedDate")
+            observed = raw.get("last_seen_at") or raw.get("first_seen_at")
+            # In the live samples the generic countdown followed the interview.
+            # A matched advertisement must carry its own application evidence.
+            label = raw.get("applicationCountdown")
+            if not ad:
+                label = label or raw.get("deadline_label") or raw.get("deadLine")
+            if lot_no in lot_statuses and lot_statuses[lot_no][1]:
+                official_status = "closed"
+            if official_status == "closed":
+                state, reason = "closed", "officially_closed"
                 exclusions["officially_closed"] += 1
+            elif conflict:
+                state, reason = "unknown", "source_date_conflict"
+            elif ad and _deadline_matches_approval_validity_window(deadline, ad.get("approvedDate")):
+                state, reason = "unknown", "matches_approval_validity_window"
+            else:
+                state, reason = _classify_deadline(deadline, label, observed, now, approval)
+            if state == "unknown":
+                exclusions["unknown_deadline"] += 1
+                exclusions["conflicting_source_date"] += int(reason == "source_date_conflict")
+                exclusions["approval_validity_window_match"] += int(reason == "matches_approval_validity_window")
+            elif state == "expired":
+                exclusions["expired"] += 1
 
-            job = _normalize_job_entry(lot_no, row["raw"], 0)
-            skill_name = job["skill_name"]
+            job = _normalize_job_entry(lot_no, raw, 0)
+            job.pop("raw")
+            for field in ("company_name", "recruitment_agency", "country_name"):
+                if job[field]:
+                    job[field] = _plain_text(job[field])
             job["job_key"] = _stable_job_key(
-                lot_no,
-                skill_name,
-                job.get("company_name"),
-                job.get("country_name"),
-                job.get("salary_text"),
-                job.get("currency"),
+                lot_no, job["skill_name"], job["company_name"], job["country_name"],
+                job["salary_text"], job["currency"],
             )
-            job["deadline_at"] = (
-                deadline.isoformat() if deadline and deadline_status in ("valid", "expired") else None
-            )
-            job["deadline_date_text"] = str(deadline_raw) if deadline_raw is not None else None
-            job["reported_deadline_date_text"] = str(deadline_raw) if deadline_raw is not None else None
-            job["approval_date_text"] = str(approval_date) if approval_date is not None else None
-            job["source_detail_accessed_at"] = row["raw"].get("source_detail_accessed_at")
-            job["deadline_status"] = deadline_status
-            job["deadline_status_reason"] = deadline_status_reason
-            job["official_status"] = official_status
-            job["official_status_verified"] = official_status is not None
-            job["recruitment_status"] = official_status or "unknown"
-            job["source_url"] = (
-                row["raw"].get("source_url")
-                or row["raw"].get("sourceUrl")
-                or DOFE_DETAIL_URL_TEMPLATE.format(lot_no=lot_no)
-            )
-            role_first_seen = first_seen_by_role.get((lot_no, _role_identity(row["title"])), row["_first_seen_at"])
-            job["first_seen_at"] = role_first_seen.isoformat() if role_first_seen else None
-            job["last_seen_at"] = row["_last_seen_at"].isoformat() if row["_last_seen_at"] else None
-            current_roles.append(
-                {
-                    **job,
-                    "first_seen_at": row["_first_seen_at"],
-                    "last_seen_at": row["_last_seen_at"],
-                    "deadline_datetime": deadline,
-                    "deadline_label": deadline_label,
-                    "deadline_source_conflict": source_conflict,
-                    "is_officially_closed": is_closed,
-                    "lot_first_seen_at": first_seen_by_lot.get(lot_no),
-                    "lot_last_seen_at": last_seen_by_lot.get(lot_no),
-                }
-            )
+            verified = deadline if state in {"valid", "expired"} else None
+            current_roles.append({
+                **job,
+                # Detail IDs have been observed pointing to other lots on later days.
+                "source_url": (ad["sourceUrl"] if verified and ad
+                               and parse_deadline(ad["observedAt"]).astimezone(NEPAL_TZ).date() == now.date()
+                               else DOFE_DETAIL_URL_TEMPLATE.format(lot_no=lot_no)),
+                "deadline_at": verified.isoformat() if verified else None,
+                "deadline_datetime": verified,
+                "deadline_status": state,
+                "deadline_status_reason": reason,
+                "official_status": official_status,
+                "official_status_verified": official_status is not None,
+                "is_officially_closed": state == "closed",
+                "first_seen_at": first_seen_by_role[key].isoformat() if key in first_seen_by_role else None,
+                "last_seen_at": observed.isoformat() if observed else None,
+                "lot_first_seen_at": first_seen_by_lot.get(lot_no),
+                "lot_last_seen_at": last_seen_by_lot.get(lot_no),
+            })
 
         by_lot: dict[str, list[dict[str, Any]]] = {}
         for role in current_roles:
@@ -534,6 +604,7 @@ class DofeOpenLotService:
         logger.debug("DOFE deadline classification: %s", exclusions)
         return True, current_roles, {
             "exclusions": exclusions,
+            "observations": len(rows),
             "status_source_available": any(role["official_status_verified"] for role in current_roles),
         }
 
@@ -560,7 +631,7 @@ class DofeOpenLotService:
             if normalized_lot and normalized_lot.casefold() != role["lot_no"].casefold():
                 continue
             role_country = _country_key(role.get("country_name") or "")
-            if wanted_country and wanted_country not in role_country and role_country not in wanted_country:
+            if wanted_country and wanted_country not in role_country:
                 continue
             if company and _normal_text(company) not in _normal_text(role.get("company_name")):
                 continue
@@ -572,45 +643,27 @@ class DofeOpenLotService:
                 continue
 
             deadline = role.get("deadline_datetime")
-            deadline_status = role.get("deadline_status", "valid" if deadline else "unknown")
-            lot_status = role.get("lot_deadline_status", deadline_status)
-            is_closed = role.get("is_officially_closed", False)
-            if quick_filter in ("all", "valid", "latest", "added_today", "closing_today", "closing_tomorrow"):
-                if quick_filter in ("all", "valid", "closing_today", "closing_tomorrow"):
-                    if deadline_status != "valid" or is_closed:
-                        continue
-                elif lot_status == "expired" or deadline_status == "expired" or is_closed:
-                    continue
-            elif quick_filter == "expired":
-                if lot_status != "expired" or deadline_status != "expired":
+            deadline_status = role.get("deadline_status")
+            if quick_filter == "expired":
+                if deadline_status != "expired" or not deadline or deadline > now:
                     continue
             elif quick_filter == "unknown":
                 if deadline_status != "unknown":
                     continue
-            elif quick_filter == "reference":
-                pass
-            elif quick_filter == "published_today":
-                continue
-            elif quick_filter not in QUICK_FILTERS:
-                raise ValueError(f"Unsupported DOFE quick filter: {quick_filter}")
-
-            first_seen = role.get("lot_first_seen_at")
-            first_seen_local = _local_now(first_seen) if isinstance(first_seen, datetime) else None
-            if quick_filter == "added_today" and (
-                first_seen_local is None or first_seen_local.date() != now.date()
-            ):
-                continue
-            if quick_filter in ("closing_today", "closing_tomorrow"):
-                if deadline is None:
+            else:
+                if deadline_status != "valid" or not deadline or deadline <= now or role.get("is_officially_closed"):
                     continue
-                local_deadline = deadline.astimezone(NEPAL_TZ)
-                if quick_filter == "closing_today" and (
-                    local_deadline.date() != now.date() or deadline <= now
-                ):
+                first_seen = role.get("lot_first_seen_at")
+                if quick_filter in {"latest", "added_today"} and not _is_recent(first_seen, now):
                     continue
-                if quick_filter == "closing_tomorrow" and (
-                    (local_deadline.date() - now.date()).days != 1
-                ):
+                if quick_filter == "added_today" and _local_now(first_seen).date() != now.date():
+                    continue
+                days = (_local_now(deadline).date() - now.date()).days
+                if quick_filter == "closing_today" and days != 0:
+                    continue
+                if quick_filter == "closing_tomorrow" and days != 1:
+                    continue
+                if quick_filter == "closing_soon" and days not in (0, 1):
                     continue
             matched.append(role)
         return matched
@@ -631,44 +684,11 @@ class DofeOpenLotService:
                 (role["lot_last_seen_at"] for role in lot_roles if role["lot_last_seen_at"]),
                 default=None,
             )
-            deadlines = [
-                role["deadline_datetime"]
-                for role in lot_roles
-                if role.get("deadline_datetime")
-                and role.get("deadline_status") in ("valid", "expired")
-            ]
             representative = lot_roles[0]
-            lot_status = lot_roles[0].get("lot_deadline_status", lot_roles[0].get("deadline_status", "unknown"))
-            recruitment_states = {
-                role.get("official_status")
-                for role in lot_roles
-                if role.get("official_status") in ("open", "closed")
-            }
-            if recruitment_states == {"open", "closed"}:
-                recruitment_status = "mixed"
-            elif "closed" in recruitment_states:
-                recruitment_status = "closed"
-            elif "open" in recruitment_states:
-                recruitment_status = "open"
-            else:
-                recruitment_status = "unknown"
-            sort_seen = min(
-                (role["lot_first_seen_at"] for role in lot_roles if role.get("lot_first_seen_at")),
-                default=None,
-            )
-            chosen_deadline = (
-                min(
-                    (
-                        role["deadline_datetime"]
-                        for role in lot_roles
-                        if role.get("deadline_status") == "valid"
-                        and role.get("deadline_datetime") is not None
-                    ),
-                    default=None,
-                )
-                if lot_status == "valid"
-                else max(deadlines) if lot_status == "expired" and deadlines else None
-            )
+            lot_status = _classify_lot_deadline_status(lot_roles)
+            deadlines = [r["deadline_datetime"] for r in lot_roles if r["deadline_datetime"]]
+            chosen_deadline = (min(deadlines) if lot_status == "valid" else max(deadlines)) if deadlines else None
+            now = _local_now(as_of)
             lots.append(
                 {
                     "found": True,
@@ -677,26 +697,14 @@ class DofeOpenLotService:
                     "company_name": representative.get("company_name"),
                     "country_name": representative.get("country_name"),
                     "recruitment_agency": representative.get("recruitment_agency"),
-                    "source_url": representative.get("source_url") or DOFE_DETAIL_URL_TEMPLATE.format(lot_no=lot_no),
+                    "source_url": (representative.get("source_url") if len(lot_roles) == 1 else None)
+                                  or DOFE_DETAIL_URL_TEMPLATE.format(lot_no=lot_no),
                     "deadline_at": chosen_deadline.isoformat() if chosen_deadline else None,
-                    "deadline_date_text": chosen_deadline.astimezone(NEPAL_TZ).strftime("%Y-%m-%d %H:%M %Z") if chosen_deadline else None,
-                    "reported_deadline_date_text": representative.get("reported_deadline_date_text"),
-                    "deadline_label": representative.get("deadline_label"),
-                    "approval_date_text": representative.get("approval_date_text"),
-                    "deadline_basis": "Collected DOFE deadLineDate; source-label conflicts are classified as unknown.",
                     "deadline_status": lot_status,
-                    "status_label": {"valid": "Confirmed remaining deadline", "expired": "Confirmed expired", "unknown": "Deadline unverified"}.get(lot_status, "Deadline unverified"),
-                    "recruitment_status": recruitment_status,
-                    "availability_status": (
-                        "confirmed_current"
-                        if lot_status == "valid" and recruitment_status != "closed"
-                        else "expired"
-                        if lot_status == "expired"
-                        else "not_available"
-                        if recruitment_status == "closed"
-                        else "not_verified"
-                    ),
-                    "date_basis": "Earliest recorded first_seen_at for the lot",
+                    "availability_status": "confirmed_current" if lot_status == "valid" else lot_status,
+                    "closing_today": bool(chosen_deadline and chosen_deadline > now and chosen_deadline.date() == now.date()),
+                    "closing_tomorrow": bool(chosen_deadline and chosen_deadline.date() == now.date() + timedelta(days=1)),
+                    "is_new": lot_status == "valid" and _is_recent(first_seen, now),
                     "first_seen_at": first_seen.isoformat() if first_seen else None,
                     "retrieved_at": last_seen.isoformat() if last_seen else None,
                     "last_checked_at": last_seen.isoformat() if last_seen else None,
@@ -714,7 +722,7 @@ class DofeOpenLotService:
                         }
                         for role in lot_roles
                     ],
-                    "_sort_first_seen": sort_seen or first_seen,
+                    "_sort_first_seen": first_seen,
                     "_sort_deadline": chosen_deadline,
                 }
             )
@@ -747,7 +755,7 @@ class DofeOpenLotService:
             raise ValueError("Invalid DOFE page values.")
         if quick_filter not in QUICK_FILTERS:
             raise ValueError(f"Unsupported DOFE quick filter: {quick_filter}")
-        available, roles, metadata = cls._latest_roles(db, as_of)
+        available, roles, metadata = cls._latest_roles(db, as_of, require_evidence=quick_filter != "unknown")
         if not available:
             return {
                 "db_available": False,
@@ -759,13 +767,8 @@ class DofeOpenLotService:
                 **metadata,
             }
 
-        effective_filter = (
-            "reference"
-            if lot_no and quick_filter in ("all", "reference")
-            else "valid"
-            if quick_filter == "all"
-            else quick_filter
-        )
+        effective_filter = "valid" if quick_filter == "all" else quick_filter
+        as_of = _local_now(as_of)
         filtered = cls._filter_roles(
             roles,
             lot_no=lot_no,
@@ -778,209 +781,44 @@ class DofeOpenLotService:
             as_of=as_of,
         )
         lots = cls._group_lots(filtered, as_of)
-        if effective_filter in ("latest", "added_today", "reference"):
-            lots.sort(key=lambda lot: (lot["_sort_first_seen"] or datetime.min.replace(tzinfo=timezone.utc), lot["lot_no"]), reverse=True)
-        elif effective_filter == "expired":
-            lots.sort(key=lambda lot: (lot["_sort_deadline"] or datetime.min.replace(tzinfo=timezone.utc), lot["lot_no"]), reverse=True)
-        else:
-            lots.sort(key=lambda lot: (lot["_sort_deadline"] or datetime.max.replace(tzinfo=timezone.utc), lot["lot_no"]))
+        if effective_filter == "expired":
+            lots.sort(key=lambda lot: (lot["_sort_deadline"], lot["lot_no"]), reverse=True)
         total = len(lots)
-        total_roles = len(filtered)
-        role_status_counts = {"valid": 0, "expired": 0, "unknown": 0}
-        lot_statuses: dict[str, str] = {}
-        for role in roles:
-            role_status_counts[role["deadline_status"]] += 1
-            lot_statuses[role["lot_no"]] = role["lot_deadline_status"]
-        lot_status_counts = {"valid": 0, "expired": 0, "unknown": 0}
-        for state in lot_statuses.values():
-            lot_status_counts[state] += 1
+        page = min(page, max(1, (total + page_size - 1) // page_size))
         start = (page - 1) * page_size
-        items = [{key: value for key, value in lot.items() if not key.startswith("_")} for lot in lots[start : start + page_size]]
-        recent_fallback = None
-        if total == 0 and effective_filter in (
-            "valid",
-            "closing_today",
-            "closing_tomorrow",
-        ):
-            recent_roles = cls._filter_roles(
-                roles,
-                lot_no=lot_no,
-                country=country,
-                company=company,
-                skill=skill,
-                currency=currency,
-                agency=agency,
-                quick_filter="latest",
-                as_of=as_of,
-            )
-            recent_lots = cls._group_lots(recent_roles, as_of)
-            recent_fallback = {
-                "search_type": "latest",
-                "notice": (
-                    "These are recently discovered references, not confirmed available vacancies."
-                ),
-                "total": len(recent_lots),
-                "page": 1,
-                "page_size": min(6, max(page_size, 1)),
-                "items": [
-                    {
-                        key: value
-                        for key, value in lot.items()
-                        if not key.startswith("_")
-                    }
-                    for lot in recent_lots[: min(6, max(page_size, 1))]
-                ],
-            }
         return {
             "db_available": True,
-            "notice": None,
-            "items": items,
+            "items": [
+                {key: value for key, value in lot.items() if not key.startswith("_")}
+                for lot in lots[start:start + page_size]
+            ],
             "total": total,
+            "total_roles": len(filtered),
             "page": page,
             "page_size": page_size,
-            "total_roles": total_roles,
-            "collection_counts": {
-                "latest_role_records": len(roles),
-                "distinct_lots": len(lot_statuses),
-                "roles_by_deadline_status": role_status_counts,
-                "lots_by_deadline_status": lot_status_counts,
-            },
-            "recent_fallback": recent_fallback,
             "search_type": effective_filter,
-            "filters": {
-                key: value
-                for key, value in {
-                    "lot_no": lot_no,
-                    "country": country,
-                    "company": company,
-                    "skill": skill,
-                    "currency": currency,
-                    "agency": agency,
-                    "quick_filter": effective_filter,
-                }.items()
-                if value
-            },
-            "sort": (
-                "discovery_desc"
-                if effective_filter in ("latest", "added_today", "reference")
-                else "deadline_desc"
-                if effective_filter == "expired"
-                else "deadline_asc"
-            ),
-            "scope": (
-                "authenticated_archive"
-                if effective_filter == "expired"
-                else "historical_reference_lookup"
-                if effective_filter == "reference"
-                else "public_deadline_eligible"
-                if effective_filter in ("valid", "closing_today", "closing_tomorrow", "all")
-                else "public_reference_discovery"
-            ),
-            "date_basis": "public.dofe_lots.deadline_date_text; relative source-label mismatch is unknown",
-            "checked_at": _local_now(as_of).isoformat(),
-            "eligibility": {
-                "deadline_source": "public.dofe_lots.deadline_date_text (source JSON: deadLineDate)",
-                "newness_source": "earliest public.dofe_lots.first_seen_at for the lot",
-                "status_verified": metadata["status_source_available"],
-                "notice": "Collected references are not proof of current recruitment availability. Only a verified remaining application deadline is marked current; conflicting deadline evidence remains unverified.",
-                "exclusions": metadata["exclusions"],
-            },
+            "filters": {key: value for key, value in {
+                "lot_no": lot_no, "country": country, "company": company, "skill": skill,
+                "currency": currency, "agency": agency, "quick_filter": effective_filter,
+            }.items() if value},
+            "sort": "deadline_desc" if effective_filter == "expired" else "discovery_desc",
+            "scope": "authenticated_archive" if effective_filter in {"expired", "unknown"} else "public_deadline_eligible",
+            "date_basis": "Confirmed application deadline, Asia/Kathmandu",
+            "checked_at": as_of.isoformat(),
+            "refresh_at": _refresh_at(roles, as_of),
         }
 
     @classmethod
     def get_lot_detail(
-        cls, db: Session, lot_no: str, include_raw: bool = False, as_of: Optional[datetime] = None
+        cls, db: Session, lot_no: str, as_of: Optional[datetime] = None
     ) -> dict[str, Any]:
         normalized = normalize_lot_number(lot_no)
-        available, roles, metadata = cls._latest_roles(db, as_of)
-        if not available:
-            return {
-                "found": False,
-                "db_available": False,
-                "lot_no": normalized,
-                "notice": "Verified DOFE deadline information is unavailable. Please try again later.",
-            }
-
-        detail = DofeReferenceService.get_lot_detail(
-            db, normalized, include_raw=include_raw
-        )
-        if not detail.get("found"):
-            return detail
-
-        collected_roles = [role for role in roles if role["lot_no"] == normalized]
-        grouped = cls._group_lots(collected_roles, as_of)
-        lot_status = (
-            grouped[0]["deadline_status"] if grouped else "unknown"
-        )
-        role_by_skill: dict[str, dict[str, Any]] = {}
-        for role in collected_roles:
-            role_by_skill.setdefault(_role_identity(role["skill_name"]), role)
-        detail["deadline_status"] = lot_status
-        detail["availability_status"] = (
-            grouped[0]["availability_status"] if grouped else "not_verified"
-        )
-        detail["status_label"] = (
-            grouped[0]["status_label"] if grouped else "Deadline unverified"
-        )
-        detail["deadline_at"] = grouped[0]["deadline_at"] if grouped else None
-        detail["deadline_date_text"] = (
-            grouped[0]["deadline_date_text"] if grouped else None
-        )
-        detail["reported_deadline_date_text"] = (
-            (grouped[0]["reported_deadline_date_text"] if grouped else None)
-            or detail.get("deadline_date_text")
-        )
-        detail["deadline_label"] = (
-            (grouped[0]["deadline_label"] if grouped else None)
-            or detail.get("deadline_label")
-        )
-        detail["first_seen_at"] = (
-            grouped[0]["first_seen_at"] if grouped else detail.get("retrieved_at")
-        )
-        detail["retrieved_at"] = (
-            grouped[0]["retrieved_at"] if grouped else detail.get("retrieved_at")
-        )
-        detail["last_checked_at"] = detail["retrieved_at"]
-        detail["eligibility"] = {
-            "deadline_source": "Collected deadLineDate; source-label conflicts are unverified.",
-            "newness_source": "Earliest public.dofe_lots.first_seen_at for the lot",
-            "status_verified": metadata["status_source_available"],
-            "notice": (
-                "This is a historical reference snapshot, not proof of an available vacancy. "
-                "Only a verified remaining application deadline is eligible for current selection."
-            ),
-            "exclusions": metadata["exclusions"],
-        }
-        for job in detail.get("jobs", []):
-            source_role = role_by_skill.get(_role_identity(job.get("skill_name", "")))
-            if source_role:
-                job.update(
-                    {
-                        "deadline_at": source_role["deadline_at"],
-                        "deadline_date_text": source_role["deadline_date_text"],
-                        "reported_deadline_date_text": source_role["reported_deadline_date_text"],
-                        "deadline_label": source_role["deadline_label"],
-                        "deadline_status": source_role["deadline_status"],
-                        "deadline_status_reason": source_role["deadline_status_reason"],
-                        "approval_date_text": job.get("approval_date_text")
-                        or source_role["approval_date_text"],
-                        "official_status": source_role["official_status"],
-                        "is_officially_closed": source_role["is_officially_closed"],
-                        "first_seen_at": source_role["first_seen_at"],
-                        "last_seen_at": source_role["last_seen_at"],
-                    }
-                )
-            else:
-                job.update(
-                    {
-                        "deadline_at": None,
-                        "deadline_status": "unknown",
-                        "deadline_status_reason": "missing_collected_deadline",
-                        "official_status": "unknown",
-                        "is_officially_closed": False,
-                    }
-                )
-        return detail
+        if not normalized:
+            return {"found": False, "db_available": True}
+        result = cls.search_lots(db, lot_no=normalized, quick_filter="valid", as_of=as_of)
+        if not result["items"]:
+            return {"found": False, "db_available": result["db_available"], "lot_no": normalized}
+        return {**result["items"][0], "refresh_at": result["refresh_at"], "checked_at": result["checked_at"]}
 
     @classmethod
     def get_record_counts(
@@ -990,26 +828,13 @@ class DofeOpenLotService:
         if not available:
             return {"db_available": False, **metadata}
 
-        try:
-            total_collected_rows = int(
-                db.execute(
-                    text("SELECT COUNT(*) FROM public.dofe_lots")
-                ).scalar()
-                or 0
-            )
-        except SQLAlchemyError as exc:
-            logger.warning(
-                "DOFE collection count query failed (%s).", type(exc).__name__
-            )
-            return {"db_available": False, "query_failed": True}
-
         lot_states: dict[str, str] = {}
-        role_counts = {"valid": 0, "expired": 0, "unknown": 0}
+        role_counts = {"valid": 0, "expired": 0, "unknown": 0, "closed": 0}
         for role in roles:
             role_counts[role["deadline_status"]] += 1
             lot_states[role["lot_no"]] = role["lot_deadline_status"]
 
-        lot_counts = {"valid": 0, "expired": 0, "unknown": 0}
+        lot_counts = {"valid": 0, "expired": 0, "unknown": 0, "closed": 0}
         for state in lot_states.values():
             lot_counts[state] += 1
 
@@ -1021,7 +846,11 @@ class DofeOpenLotService:
         return {
             "db_available": True,
             "checked_at": _local_now(as_of).isoformat(),
-            "total_collected_rows": total_collected_rows,
+            "total_collected_rows": metadata["observations"],
+            "collected_today_lots": len({r["lot_no"] for r in roles if r["lot_last_seen_at"]
+                                        and _local_now(r["lot_last_seen_at"]).date() == _local_now(as_of).date()}),
+            "first_discovered_today_lots": len({r["lot_no"] for r in roles if r["lot_first_seen_at"]
+                                        and _local_now(r["lot_first_seen_at"]).date() == _local_now(as_of).date()}),
             "latest_role_records": len(roles),
             "total_lots": len(lot_states),
             "roles_by_deadline_status": role_counts,
@@ -1034,7 +863,7 @@ class DofeOpenLotService:
 
     @classmethod
     def get_search_options(cls, db: Session, as_of: Optional[datetime] = None) -> dict[str, Any]:
-        available, roles, metadata = cls._latest_roles(db, as_of)
+        available, roles, metadata = cls._latest_roles(db, as_of, require_evidence=True)
         if not available:
             return {
                 "db_available": False,
@@ -1045,7 +874,8 @@ class DofeOpenLotService:
             }
 
         countries_by_key: dict[str, str] = {}
-        suggestion_roles = roles
+        as_of = _local_now(as_of)
+        suggestion_roles = cls._filter_roles(roles, quick_filter="valid", as_of=as_of)
         role_names = sorted({role["skill_name"] for role in suggestion_roles if role.get("skill_name")}, key=str.casefold)
         for role in suggestion_roles:
             country = str(role.get("country_name") or "").strip()
@@ -1065,8 +895,6 @@ class DofeOpenLotService:
             "countries": sorted(countries_by_key.values(), key=str.casefold),
             "roles": role_names,
             "families": families,
-            "eligibility": {
-                "status_verified": metadata["status_source_available"],
-                "notice": "Country and occupation suggestions are drawn from collected references, including records with unverified deadlines.",
-            },
+            "refresh_at": _refresh_at(roles, as_of),
+            "checked_at": as_of.isoformat(),
         }

@@ -94,6 +94,7 @@ class CaseCreateRequest(BaseModel):
     job_position: Optional[str] = Field(None, max_length=150)
     employer_name: Optional[str] = Field(None, max_length=200)
     recruitment_agency: Optional[str] = Field(None, max_length=200)
+    job_key: Optional[str] = Field(None, min_length=1, max_length=200)
     dofe_lot_no: Optional[str] = Field(None, max_length=80)
     notes: Optional[str] = None
 

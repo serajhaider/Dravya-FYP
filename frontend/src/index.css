@@ -27,6 +27,38 @@ body {
   color: #182532;
 }
 
+.workspace {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.workspace main {
+  overflow-wrap: anywhere;
+}
+
+.workspace main :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.auth-google-host {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.auth-google-host[aria-hidden="false"] {
+  min-height: 40px;
+}
+
+.auth-google-host > div {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+
 .auth-scene {
   position: relative;
   isolation: isolate;
@@ -299,32 +331,12 @@ body {
 
 .auth-google-button {
   display: flex;
-  width: 100%;
-  min-height: 48px;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 0 14px;
-  border: 1px solid #dce5dc;
-  border-radius: 999px;
-  background: #fff;
   color: #263a2f;
-  cursor: pointer;
-  font: inherit;
   font-size: 13px;
   font-weight: 600;
-  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
-}
-
-.auth-google-button:hover:not(:disabled) {
-  border-color: #b9cbb9;
-  background: #f8faf7;
-  box-shadow: 0 4px 12px rgba(22, 56, 38, 0.08);
-}
-
-.auth-google-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
 }
 
 .auth-google-unavailable {
@@ -535,6 +547,16 @@ body {
   }
 }
 
+@media (max-width: 319px) {
+  .auth-scene {
+    padding-inline: 6px;
+  }
+
+  .auth-card {
+    padding-inline: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -554,8 +576,7 @@ body {
   }
   .auth-input,
   .auth-password-toggle,
-  .auth-submit,
-  .auth-google-button {
+  .auth-submit {
     transition: none !important;
   }
   .btn-interactive:hover,
@@ -566,6 +587,10 @@ body {
 }
 
 @media print {
+  .workspace, .workspace main {
+    height: auto;
+    overflow: visible;
+  }
   .no-print {
     display: none !important;
   }

@@ -134,6 +134,7 @@ class ContextRetrievalService:
                 }
             )
             blocks.append(
+                "Saved comparison snapshot only. Never infer current recruitment availability from it.\n"
                 f"LINKED DOFE REFERENCE (Retrieved: {ref.get('retrieved_at', 'Unknown')}):\n"
                 f"  Skill: {ref.get('skill_name')}\n  Salary: {ref.get('salary_text')} {ref.get('currency') or ''}\n"
                 f"  Company: {ref.get('company_name')}\n  Country: {ref.get('country_name')}\n"

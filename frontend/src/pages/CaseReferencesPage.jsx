@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Search } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { useI18n } from '../context/I18nContext';
+import { useDofeRefresh } from '../features/dofe/useDofeRefresh';
 import { CaseSubNav } from '../components/CaseSubNav';
 
 export function CaseReferencesPage() {
@@ -11,6 +13,10 @@ export function CaseReferencesPage() {
   const [countryQuery, setCountryQuery] = useState('');
   const [results, setResults] = useState(null);
   const [msg, setMsg] = useState('');
+  const [query, setQuery] = useState('');
+  const [revision, refresh] = useDofeRefresh(results?.refresh_at, Boolean(query));
+  const { lang } = useI18n();
+  const ne = lang === 'ne';
 
   const loadCase = async () => {
     const res = await apiRequest(`/cases/${caseId}`);
@@ -29,23 +35,39 @@ export function CaseReferencesPage() {
     const params = new URLSearchParams({ page: '1', page_size: '10' });
     if (lotQuery.trim()) params.set('lot_no', lotQuery.trim());
     if (countryQuery.trim()) params.set('country', countryQuery.trim());
-    const res = await apiRequest(`/references?${params.toString()}`);
-    setResults(res);
+    setMsg('');
+    setQuery(params.toString());
+    refresh();
   };
+
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    setResults(null);
+    apiRequest(`/references?${query}`, { signal: controller.signal, cache: 'no-store' })
+      .then((res) => { if (!controller.signal.aborted) setResults(res); })
+      .catch((err) => { if (!controller.signal.aborted) setMsg(ne ? 'खोज्न सकिएन। फेरि प्रयास गर्नुहोस्।' : err.message); });
+    return () => controller.abort();
+  }, [query, revision, ne]);
 
   const handleLink = async (lotNo, jobKey) => {
     setMsg('');
-    await apiRequest(`/cases/${caseId}/reference`, {
-      method: 'POST',
-      body: JSON.stringify({ lot_no: lotNo, job_key: jobKey }),
-    });
-    setMsg('Linked DOFE role and recalculated 3-way comparison.');
-    loadCase();
+    try {
+      await apiRequest(`/cases/${caseId}/reference`, {
+        method: 'POST',
+        body: JSON.stringify({ lot_no: lotNo, job_key: jobKey }),
+      });
+      setMsg(ne ? 'पद जोडियो र तुलना अद्यावधिक भयो।' : 'Linked DOFE role and updated the comparison.');
+      loadCase();
+    } catch (err) {
+      setMsg(ne ? 'पद जोड्न सकिएन। कृपया फेरि जाँच्नुहोस्।' : err.message);
+      refresh();
+    }
   };
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-[#10263A]">Link DOFE Reference to Case</h1>
+      <h1 className="text-2xl font-bold text-[#10263A]">{ne ? 'केसमा DOFE सन्दर्भ जोड्नुहोस्' : 'Link DOFE Reference to Case'}</h1>
       <CaseSubNav caseId={caseId} />
 
       {caseData?.selected_reference_snapshot && (
@@ -53,11 +75,11 @@ export function CaseReferencesPage() {
           <div className="flex items-center gap-2 font-bold text-[#086467]">
             <CheckCircle2 className="w-5 h-5" />
             <span>
-              Currently Linked: Lot #{caseData.dofe_lot_no} — {caseData.selected_reference_snapshot.skill_name}
+              {ne ? 'जोडिएको लट' : 'Linked lot'} #{caseData.dofe_lot_no} — {caseData.selected_reference_snapshot.skill_name}
             </span>
           </div>
           <p className="text-xs text-[#182532]">
-            Company: {caseData.selected_reference_snapshot.company_name || 'N/A'} • Salary:{' '}
+            {ne ? 'कम्पनी' : 'Company'} · {caseData.selected_reference_snapshot.company_name || 'N/A'} • {ne ? 'तलब' : 'Salary'} ·{' '}
             {caseData.selected_reference_snapshot.salary_text || 'N/A'}{' '}
             {caseData.selected_reference_snapshot.currency || ''}
           </p>
@@ -68,13 +90,13 @@ export function CaseReferencesPage() {
 
       <form onSubmit={handleSearch} className="bg-white rounded-2xl border border-[#E1E8ED] p-5 grid sm:grid-cols-3 gap-3 shadow-sm">
         <input
-          placeholder="DOFE Lot Number"
+          placeholder={ne ? 'DOFE लट नम्बर' : 'DOFE Lot Number'}
           value={lotQuery}
           onChange={(e) => setLotQuery(e.target.value)}
           className="px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] text-sm"
         />
         <input
-          placeholder="Destination Country"
+          placeholder={ne ? 'गन्तव्य देश' : 'Destination Country'}
           value={countryQuery}
           onChange={(e) => setCountryQuery(e.target.value)}
           className="px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] text-sm"
@@ -83,7 +105,7 @@ export function CaseReferencesPage() {
           type="submit"
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#087F83] text-white text-sm font-semibold"
         >
-          <Search className="w-4 h-4" /> Search DOFE Records
+          <Search className="w-4 h-4" /> {ne ? 'DOFE लट खोज्नुहोस्' : 'Search DOFE Records'}
         </button>
       </form>
 
@@ -93,12 +115,13 @@ export function CaseReferencesPage() {
         </div>
       )}
 
+      {results?.total === 0 && <p role="status">{ne ? 'म्याद बाँकी भएको पुष्टि भएका लट भेटिएनन्।' : 'No matching lots have confirmed remaining application deadlines.'}</p>}
       {results?.items?.map((lot) => (
         <div key={lot.lot_no} className="bg-white rounded-2xl border border-[#E1E8ED] p-5 space-y-3 shadow-sm">
           <div className="flex flex-wrap justify-between gap-2">
             <div>
-              <span className="text-xs font-bold text-[#087F83]">Lot #{lot.lot_no}</span>
-              <h2 className="font-bold text-[#10263A]">{lot.company_name || 'Employer N/A'}</h2>
+              <span className="text-xs font-bold text-[#087F83]">{ne ? 'लट' : 'Lot'} #{lot.lot_no}</span>
+              <h2 className="font-bold text-[#10263A]">{lot.company_name || (ne ? 'रोजगारदाता उल्लेख छैन' : 'Employer not listed')}</h2>
             </div>
             <span className="text-xs text-[#64748B]">{lot.country_name}</span>
           </div>
@@ -116,7 +139,7 @@ export function CaseReferencesPage() {
                   onClick={() => handleLink(lot.lot_no, job.job_key)}
                   className="px-3.5 py-1.5 rounded-lg bg-[#087F83] text-white text-xs font-semibold hover:bg-[#086467]"
                 >
-                  Select This Role for Comparison
+                  {ne ? 'तुलनाका लागि यो पद छान्नुहोस्' : 'Select This Role for Comparison'}
                 </button>
               </div>
             ))}

@@ -8,11 +8,11 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 export function BrandLogo({ to = '/' }) {
   const { t } = useI18n();
   return (
-    <Link to={to} className="inline-flex items-center gap-2.5 font-bold text-[#0B252E] tracking-tight shrink-0">
-      <span className="w-8 h-8 rounded-lg bg-[#0D7A7A] text-white flex items-center justify-center">
+    <Link to={to} className="inline-flex items-center gap-2.5 max-[340px]:gap-1 font-bold text-[#0B252E] tracking-tight min-[340px]:shrink-0">
+      <span className="w-8 h-8 shrink-0 rounded-lg bg-[#0D7A7A] text-white flex items-center justify-center">
         <ShieldCheck className="w-4 h-4" />
       </span>
-      <span className="text-lg sm:text-xl">{t.brand}</span>
+      <span className="text-lg max-[340px]:text-sm sm:text-xl">{t.brand}</span>
     </Link>
   );
 }
@@ -50,7 +50,7 @@ export function SiteHeader() {
         {lang === 'ne' ? 'मुख्य सामग्रीमा जानुहोस्' : 'Skip to main content'}
       </a>
 
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-[1200px] mx-auto px-4 max-[340px]:px-2 sm:px-6 h-16 flex items-center justify-between gap-3 max-[340px]:gap-1">
         <BrandLogo />
 
         <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
@@ -80,7 +80,7 @@ export function SiteHeader() {
           )}
         </nav>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 max-[340px]:gap-1 sm:gap-3">
           <LanguageSwitcher />
 
           <div className="hidden md:flex items-center gap-2.5">
