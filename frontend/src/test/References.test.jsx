@@ -68,7 +68,7 @@ afterEach(() => {
 describe('DOFE reference pagination', () => {
   it('uses numeric page values, keeps page size, and requests page two once', async () => {
     apiRequestMock.mockImplementation((path) => {
-      if (path === '/references/options') {
+      if (path.startsWith('/references/options')) {
         return Promise.resolve({ countries: [], roles: [], families: [] });
       }
       const params = new URLSearchParams(path.split('?')[1]);
@@ -104,7 +104,7 @@ describe('DOFE reference pagination', () => {
 
   it('shows a retryable error instead of also presenting a no-results state', async () => {
     apiRequestMock.mockImplementation((path) => {
-      if (path === '/references/options') {
+      if (path.startsWith('/references/options')) {
         return Promise.resolve({ countries: [], roles: [], families: [] });
       }
       return Promise.reject(new Error('Reference search failed.'));
@@ -118,13 +118,49 @@ describe('DOFE reference pagination', () => {
 });
 
 describe('current DOFE search', () => {
+  it('keeps interview schedules separate from available jobs and hides passed times', async () => {
+    vi.useFakeTimers();
+    const cutoff = Date.now() + 20000;
+    const job = { skill_name: 'Clock test', country_name: 'Qatar', company_name: 'Test employer',
+      recruitment_agency: 'Test agency', interviews: [{ starts_at: new Date(cutoff).toISOString(), venue: 'Office' }] };
+    apiRequestMock.mockImplementation(async path => {
+      if (path.startsWith('/references/options')) {
+        return { countries: [], roles: [], families: [], interviews_available: true };
+      }
+      const visible = Date.now() < cutoff && path.includes('quick_filter=interviews');
+      return { search_type: 'interviews', page_size: 12, total: Number(visible),
+        refresh_at: visible ? new Date(cutoff).toISOString() : null,
+        items: visible ? [{ lot_no: '1001', first_seen_at: new Date().toISOString(), jobs: [job] }] : [] };
+    });
+    await act(async () => { renderReferences(); });
+    expect(screen.getByText('Test employer')).toBeInTheDocument();
+    expect(screen.getByText(/Application availability unconfirmed/)).toBeInTheDocument();
+    expect(screen.queryByText(/View Lot Details/)).toBeNull();
+    expect(apiRequestMock.mock.calls.some(([url]) => url === '/references/options?quick_filter=interviews')).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(screen.queryByText('Test employer')).toBeNull();
+    expect(screen.getByText(/No upcoming interviews/)).toBeInTheDocument();
+  });
+
+  it('distinguishes a filtered miss and clears search terms and dates together', async () => {
+    apiRequestMock.mockImplementation(async path => path.startsWith('/references/options')
+      ? { countries: [], roles: [], families: [] }
+      : { total: 0, page_size: 12, items: [] });
+    renderReferences('/references?country=Qatar&quick_filter=closing_today');
+    await screen.findByText(/match your filters/);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await screen.findByText(/Dravya could not confirm/);
+    expect(screen.getByLabelText('Country')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'All Valid Lots' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('refreshes an empty page and its suggestions when new evidence arrives', async () => {
     vi.useFakeTimers();
     let available = false;
     apiRequestMock.mockImplementation(async path => path.startsWith('/references/options')
       ? { countries: available ? ['Qatar'] : [], roles: [], families: [] }
       : { total: Number(available), page_size: 12, items: available ? [lot(51)] : [] });
-    await act(async () => { renderReferences(); });
+    await act(async () => { renderReferences('/references?quick_filter=valid'); });
     expect(screen.queryByText('Employer 51')).toBeNull();
     available = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
@@ -148,13 +184,13 @@ describe('current DOFE search', () => {
       return { total: open ? 1 : 0, page: 1, page_size: 12, items: open ? [lot(1)] : [], refresh_at,
         recent_fallback: { items: [lot(99)], total: 1 } };
     });
-    await act(async () => { renderReferences(); });
+    await act(async () => { renderReferences('/references?quick_filter=valid'); });
     expect(screen.getByRole('button', { name: 'All Valid Lots' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Employer 1')).toBeInTheDocument();
     expect(screen.getByText('1 matching lot')).toBeInTheDocument();
     fireEvent.focus(screen.getByLabelText('Country'));
     expect(screen.getByRole('option', { name: 'Qatar' })).toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60002); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
     expect(screen.queryByText('Employer 1')).not.toBeInTheDocument();
     expect(screen.queryByText('Employer 99')).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Qatar' })).not.toBeInTheDocument();

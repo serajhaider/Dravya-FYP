@@ -28,6 +28,10 @@ DATE_FORMATS = (
 )
 RECENT_DAYS = 7
 APPLICATION_FIELDS = ("applicationDeadline", "applicationDeadlineAt", "application_deadline_at")
+APPLICATION_TIMESTAMP = re.compile(
+    r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?"
+    r"(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)"
+)
 QUICK_FILTERS = {
     "all",
     "valid",
@@ -247,9 +251,8 @@ def _application_evidence(raw: dict[str, Any], as_of: Optional[datetime] = None)
         if status != "closed":
             status = _official_status(evidence) or status
         if (evidence.get("confirmed") is not True or evidence.get("conflict")
-                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2}))?", str(evidence.get("deadline")))
                 or " ".join(str(evidence.get("label")).casefold().split()) not in {
-                    "application deadline", "apply by", "आवेदन दिने अन्तिम मिति"
+                    "application deadline", "apply by", "आवेदन दिने अन्तिम मिति", "दरखास्त दिने अन्तिम मिति"
                 }):
             return None, status, True
         values.append(evidence.get("deadline"))
@@ -257,6 +260,9 @@ def _application_evidence(raw: dict[str, Any], as_of: Optional[datetime] = None)
             if not isinstance(evidence["values"], list) or not evidence["values"]:
                 return None, status, True
             values.extend(evidence["values"])
+    # There is no documented end-of-day rule for a date-only application field.
+    if any(not isinstance(v, str) or not APPLICATION_TIMESTAMP.fullmatch(v) for v in values):
+        return None, status, True
     deadlines = {parse_deadline(value) for value in values}
     if len(deadlines) != 1 or None in deadlines:
         return None, status, bool(values)
@@ -370,9 +376,10 @@ class DofeOpenLotService:
         cls, db: Session, as_of: Optional[datetime] = None, *, require_evidence: bool = False
     ) -> tuple[bool, list[dict[str, Any]], dict[str, Any]]:
         schema_cols = DofeReferenceService.inspect_schema_columns(db)
-        source = "dofe_search_listings" if "dofe_search_listings" in schema_cols else "dofe_lots"
+        source = "dofe_search_listings"
         columns = set(schema_cols.get(source, []))
-        if "dofe_lots" not in schema_cols:
+        if not columns:
+            logger.warning("DOFE search view unavailable. Check 001_evidence.sql and read permissions.")
             return False, [], {"missing_lot_source": True}
 
         selected = [
@@ -396,7 +403,7 @@ class DofeOpenLotService:
             )
             if column in columns
         ]
-        if "lot_no" not in selected or "skill_name" not in selected:
+        if not {"lot_no", "skill_name", "raw_json", "first_seen_at", "last_seen_at"} <= columns:
             return False, [], {"missing_lot_columns": True}
 
         # Keep every observation for candidate lots. Filtering individual rows here
@@ -605,6 +612,7 @@ class DofeOpenLotService:
         return True, current_roles, {
             "exclusions": exclusions,
             "observations": len(rows),
+            "interviews_available": "dofe_interview_sources" in schema_cols,
             "status_source_available": any(role["official_status_verified"] for role in current_roles),
         }
 
@@ -753,6 +761,11 @@ class DofeOpenLotService:
     ) -> dict[str, Any]:
         if page < 1 or page_size < 1 or page_size > 50:
             raise ValueError("Invalid DOFE page values.")
+        if quick_filter.startswith("interviews"):
+            from app.services.dofe_interview_service import search_interviews
+            return search_interviews(db, as_of=as_of, page=page, page_size=page_size, lot_no=lot_no,
+                                     quick_filter=quick_filter, country=country, company=company,
+                                     skill=skill, currency=currency, agency=agency)
         if quick_filter not in QUICK_FILTERS:
             raise ValueError(f"Unsupported DOFE quick filter: {quick_filter}")
         available, roles, metadata = cls._latest_roles(db, as_of, require_evidence=quick_filter != "unknown")
@@ -893,6 +906,7 @@ class DofeOpenLotService:
         return {
             "db_available": True,
             "countries": sorted(countries_by_key.values(), key=str.casefold),
+            "interviews_available": metadata.get("interviews_available", False),
             "roles": role_names,
             "families": families,
             "refresh_at": _refresh_at(roles, as_of),

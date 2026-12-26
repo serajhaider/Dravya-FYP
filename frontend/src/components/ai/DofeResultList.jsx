@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { InterviewCard } from '../../features/dofe/InterviewCard';
 
 function decodeText(value) {
   if (typeof value !== 'string' || typeof document === 'undefined') return value || '';
@@ -95,12 +96,26 @@ function ResultCard({ lot, search, lang }) {
   );
 }
 
+function interviewBoundary(event) {
+  // A date without a start time stops qualifying when its Nepal day begins.
+  return Date.parse(event.starts_at || `${event.date}T00:00:00+05:45`);
+}
+
+function dayBoundary(search) {
+  if (search.filters?.quick_filter === 'interviews') return Infinity;
+  // Date-filtered chat answers refer to the Nepal calendar day they were produced.
+  const day = search.checked_at?.slice(0, 10);
+  return day ? Date.parse(`${day}T00:00:00+05:45`) + 86400000 : Date.parse(search.refresh_at);
+}
+
 export function DofeResultList({ search, lang = 'en' }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!search?.items?.length || search.search_type === 'expired') return;
-    const deadlines = search.items.flatMap((lot) => (lot.jobs || []).map((job) => Date.parse(job.deadline_at)))
-      .filter((at) => at > now);
+    const deadlines = (search.search_type === 'interviews'
+      ? [dayBoundary(search), ...search.items.flatMap(lot => lot.jobs.flatMap(job => job.interviews.map(interviewBoundary)))]
+      : search.items.flatMap((lot) => (lot.jobs || []).map((job) => Date.parse(job.deadline_at))))
+      .filter((at) => Number.isFinite(at) && at > now);
     if (!deadlines.length) return;
     const timer = setTimeout(() => setNow(Date.now()), Math.min(86400000, Math.max(1, Math.min(...deadlines) - Date.now())));
     const update = () => setNow(Date.now());
@@ -116,7 +131,16 @@ export function DofeResultList({ search, lang = 'en' }) {
     && !search.search_type
   )) return null;
   const results = Array.isArray(search.items) ? search.items : [];
+  const interviews = search.search_type === 'interviews';
   const items = search.search_type === 'expired' ? results : results.flatMap((lot) => {
+    if (interviews) {
+      if (!(dayBoundary(search) > now)) return [];
+      const jobs = lot.jobs.flatMap(job => {
+        const remaining = job.interviews.filter(event => interviewBoundary(event) > now);
+        return remaining.length ? [{ ...job, interviews: remaining }] : [];
+      });
+      return jobs.length ? [{ ...lot, jobs }] : [];
+    }
     if (lot.deadline_status !== 'valid' || search.search_type === 'unknown') return [];
     const jobs = (lot.jobs || []).filter((job) => job.deadline_status === 'valid' && Date.parse(job.deadline_at) > now);
     if (!jobs.length) return [];
@@ -126,9 +150,9 @@ export function DofeResultList({ search, lang = 'en' }) {
 
   return (
     <section className="mt-3 w-full space-y-2.5" aria-label={lang === 'ne' ? 'DOFE खोज नतिजा' : 'DOFE search results'}>
-      {items.map((lot) => (
-        <ResultCard key={lot.lot_no} lot={lot} search={search} lang={lang} />
-      ))}
+      {items.map((lot) => interviews
+        ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} />
+        : <ResultCard key={lot.lot_no} lot={lot} search={search} lang={lang} />)}
       {!items.length && search.response_type !== 'count' && search.total > 0 && (
         <p className="text-xs text-[#64748B]">
           {lang === 'ne' ? 'थप नतिजा खोल्न तलको बटन प्रयोग गर्नुहोस्।' : 'Use the action below to open the matching results.'}

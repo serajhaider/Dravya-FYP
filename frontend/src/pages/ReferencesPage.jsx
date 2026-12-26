@@ -5,6 +5,7 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useDofeRefresh } from '../features/dofe/useDofeRefresh';
+import { InterviewCard } from '../features/dofe/InterviewCard';
 import { normalizeNepaliDigits } from '../features/home/numberUtils';
 
 function filtersFromParams(params) {
@@ -23,7 +24,7 @@ function formatReferenceDate(value, lang, withTime = true) {
   return new Intl.DateTimeFormat(lang === 'ne' ? 'ne-NP' : 'en-NP', {
     timeZone: 'Asia/Kathmandu',
     dateStyle: 'medium',
-    ...(withTime ? { timeStyle: 'short' } : {}),
+    ...(withTime ? { timeStyle: new Date(value).getSeconds() ? 'medium' : 'short' } : {}),
   }).format(new Date(value));
 }
 
@@ -33,6 +34,14 @@ const quickFilters = {
   added_today: ['Added Today', 'आज थपिएका'],
   closing_today: ['Closing Today', 'आज म्याद सकिने'],
   closing_tomorrow: ['Closing Tomorrow', 'भोलि म्याद सकिने'],
+};
+
+const interviewFilters = {
+  interviews: ['Upcoming Interviews', 'आगामी अन्तर्वार्ता'],
+  interviews_recent: ['Recently Added', 'हालै थपिएका'],
+  interviews_added_today: ['Added Today', 'आज थपिएका'],
+  interviews_today: ['Interviews Today', 'आजका अन्तर्वार्ता'],
+  interviews_tomorrow: ['Interviews Tomorrow', 'भोलिका अन्तर्वार्ता'],
 };
 
 function Deadline({ at, lang }) {
@@ -120,8 +129,12 @@ export function ReferencesPage() {
   const requestedPage = Number(searchParams.get('page') || 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const requestedFilter = searchParams.get('quick_filter');
-  const quickFilter = Object.hasOwn(quickFilters, requestedFilter) || requestedFilter === 'closing_soon' ? requestedFilter : 'valid';
+  const quickFilter = Object.hasOwn(quickFilters, requestedFilter) || requestedFilter === 'closing_soon'
+    || Object.hasOwn(interviewFilters, requestedFilter) ? requestedFilter : 'interviews';
   const pageSize = searchParams.get('page_size') === '5' ? 5 : 12;
+  const interviews = Object.hasOwn(interviewFilters, quickFilter);
+  const defaultFilter = interviews ? 'interviews' : 'valid';
+  const hasFilters = quickFilter !== defaultFilter || Object.values(filtersFromParams(searchParams)).some(Boolean);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const reqSeq = useRef(0);
@@ -148,7 +161,7 @@ export function ReferencesPage() {
         signal,
         cache: 'no-store',
       });
-      if (seq === reqSeq.current) {
+      if (!signal.aborted && seq === reqSeq.current) {
         displayedQuery.current = query;
         setData(res);
         setError('');
@@ -179,8 +192,8 @@ export function ReferencesPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setOptions({ countries: [], roles: [], families: [] });
-    apiRequest('/references/options', {
+    setOptions(previous => ({ countries: [], roles: [], families: [], interviews_available: previous.interviews_available }));
+    apiRequest(interviews ? `/references/options?quick_filter=${quickFilter}` : '/references/options', {
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -195,7 +208,7 @@ export function ReferencesPage() {
         }
       });
     return () => controller.abort();
-  }, [lang, optionsRetry, searchParams, retry]);
+  }, [lang, optionsRetry, searchParams, retry, interviews, quickFilter]);
 
   useEffect(() => {
     if (data && !loading) {
@@ -225,17 +238,15 @@ export function ReferencesPage() {
     setSelectedSkills(skillTerms);
     setSkillDraft('');
     setOptionsRetry((value) => value + 1);
-    if (quickFilter !== 'valid') {
-      next.set('quick_filter', quickFilter);
-    }
+    next.set('quick_filter', quickFilter);
+    if (pageSize === 5) next.set('page_size', '5');
     next.set('page', '1');
     setSearchParams(next);
   };
 
   const selectQuickFilter = (value) => {
     const next = new URLSearchParams(searchParams);
-    if (value === 'valid') next.delete('quick_filter');
-    else next.set('quick_filter', value);
+    next.set('quick_filter', value);
     next.set('page', '1');
     setSearchParams(next);
     setOptionsRetry((count) => count + 1);
@@ -264,7 +275,11 @@ export function ReferencesPage() {
           {lang === 'ne' ? 'DOFE सन्दर्भ खोज' : 'DOFE Reference Search'}
         </h1>
         <p className="text-sm text-[#64748B] mt-1">
-          {lang === 'ne'
+          {interviews
+            ? (lang === 'ne'
+              ? 'अन्तर्वार्ताको समय नेपाल समयअनुसार हो। अन्तर्वार्ताको मितिले आवेदन खुला रहेको पुष्टि गर्दैन।'
+              : 'Interview times are shown in Nepal time. A scheduled interview does not confirm that applications are open.')
+            : lang === 'ne'
             ? 'आवेदन म्याद बाँकी भएको पुष्टि भएका पदहरू खोज्नुहोस्। सबै समय नेपाल समयअनुसार देखाइएको छ।'
             : 'Search jobs with confirmed application deadlines. All times are shown in Nepal time.'}
         </p>
@@ -433,7 +448,7 @@ export function ReferencesPage() {
       </form>
 
       <div className="flex flex-wrap gap-2" role="group" aria-label={lang === 'ne' ? 'लटको म्यादअनुसार छान्नुहोस्' : 'Filter by lot date'}>
-        {Object.entries(quickFilters).map(([value, labels]) => (
+        {Object.entries(interviews ? interviewFilters : quickFilters).map(([value, labels]) => (
           <button
             type="button"
             key={value}
@@ -448,8 +463,27 @@ export function ReferencesPage() {
             {labels[lang === 'ne' ? 1 : 0]}
           </button>
         ))}
+        <button type="button" onClick={() => selectQuickFilter(interviews ? 'valid' : 'interviews')}
+          className="ml-auto min-h-10 px-2 text-sm font-semibold text-[#086467] underline underline-offset-4">
+          {interviews ? (lang === 'ne' ? 'आवेदन म्याद हेर्नुहोस्' : 'View application deadlines')
+            : (lang === 'ne' ? 'आगामी अन्तर्वार्ता' : 'Upcoming Interviews')}
+        </button>
+        {hasFilters && (
+          <button type="button" className="min-h-10 px-3 text-sm font-semibold text-[#086467] underline"
+            onClick={() => {
+              setFilters(filtersFromParams(new URLSearchParams()));
+              setSelectedSkills([]);
+              setSkillDraft('');
+              setSearchParams({ quick_filter: defaultFilter, ...(pageSize === 5 ? { page_size: '5' } : {}) });
+            }}>
+            {lang === 'ne' ? 'फिल्टर हटाउनुहोस्' : 'Clear filters'}
+          </button>
+        )}
       </div>
 
+      {quickFilter === 'interviews_recent' && (
+        <p className="text-sm text-slate-600">{lang === 'ne' ? 'आज र अघिल्ला छ दिनमा पहिलो पटक भेटिएका लट' : 'Lots first seen today or in the previous six Nepal calendar days.'}</p>
+      )}
       {quickFilter === 'closing_soon' && (
         <p className="text-sm text-slate-600">{lang === 'ne' ? 'आज वा भोलि आवेदन म्याद सकिने लट' : 'Showing lots closing today or tomorrow'}</p>
       )}
@@ -489,9 +523,13 @@ export function ReferencesPage() {
         <section className="rounded-2xl border border-[#E1E8ED] bg-white px-5 py-12 text-center">
           <Search className="mx-auto mb-4 h-10 w-10 rounded-xl bg-[#EAF7F4] p-2.5 text-[#087F83]" />
           <p className="mx-auto max-w-md text-base font-medium leading-relaxed text-[#10263A]" role="status">
-            {lang === 'ne'
-              ? 'अहिले आवेदन म्याद बाँकी रहेको पुष्टि भएका रोजगारीका अवसर भेटिएनन्। कृपया पछि फेरि हेर्नुहोस्।'
-              : 'No jobs with confirmed remaining application deadlines are currently available. Please check again later.'}
+            {interviews
+              ? (lang === 'ne' ? 'छानिएका फिल्टरसँग मिल्ने आगामी अन्तर्वार्ता छैनन्।' : 'No upcoming interviews match this search.')
+              : hasFilters
+              ? (lang === 'ne' ? 'छानिएका फिल्टरसँग मिल्ने म्याद बाँकी भएका रोजगारी भेटिएनन्।' : 'No jobs with a confirmed deadline match your filters.')
+              : lang === 'ne'
+              ? 'अहिले कुनै पनि लटको आवेदन म्याद बाँकी रहेको पुष्टि हुन सकेन। थप जानकारीका लागि आधिकारिक DOFE पोर्टल हेर्नुहोस्।'
+              : 'Dravya could not confirm that any application deadlines are still open. Check the official DOFE portal for individual listings.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-4 text-sm font-semibold">
             <button type="button" onClick={refresh} className="inline-flex items-center gap-2 rounded-lg bg-[#087F83] px-4 py-2.5 text-white hover:bg-[#086467]">
@@ -504,9 +542,9 @@ export function ReferencesPage() {
         </section>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {data?.items?.map((lot) => (
-            <ReferenceLotCard key={lot.lot_no} lot={lot} lang={lang} />
-          ))}
+          {data?.items?.map((lot) => data.search_type === 'interviews'
+            ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} />
+            : <ReferenceLotCard key={lot.lot_no} lot={lot} lang={lang} />)}
         </div>
       )}
 

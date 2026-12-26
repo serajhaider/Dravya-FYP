@@ -17,6 +17,7 @@ from app.models.document import Document
 from app.services.ai_provider import get_ai_provider
 from app.services.case_service import VerificationCaseService
 from app.services.context_retrieval_service import ContextRetrievalService, WEBSITE_HELP_DOCS
+from app.services.dofe_interview_service import INTERVIEW_FILTERS
 from app.services.dofe_open_lot_service import DofeOpenLotService
 
 
@@ -216,12 +217,30 @@ def _dofe_intent(prompt: str, previous: Optional[dict[str, Any]]) -> Optional[di
         and any(term in text for term in ("job", "jobs", "lot", "lots", "dofe", "काम", "रोजगारी"))
         and not narrowing_request
     )
-    if not (has_dofe_query or has_direct_filter_search or is_follow_up or asks_lot
+    previous_filter = (previous or {}).get("filters", {}).get("quick_filter")
+    asks_interviews = bool(
+        (re.search(r"\binterviews?\b", text) or "अन्तर्वार्ता" in raw or "अन्तरवार्ता" in raw)
+        and (has_dofe_query or asks_lot or country or "upcoming" in text or "schedule" in text
+             or "आगामी" in raw or "देखाउनुहोस्" in raw or "show interviews" in text
+             or any(word in raw for word in ("today", "tomorrow", "recent", "आज", "भोलि", "हालै")))
+    ) or text in {"recently added", "added today"} or raw in {"आज थपिएका", "हालै थपिएका"}
+    if not (asks_interviews or has_dofe_query or has_direct_filter_search or is_follow_up or asks_lot
             or asks_closing_today or asks_closing_tomorrow or asks_soon):
         return None
 
     if asks_officially_open:
         category = "official_status"
+    elif asks_interviews or (clear_filters and previous_filter in INTERVIEW_FILTERS):
+        if asks_added_today or "आज थप" in raw:
+            category = "interviews_added_today"
+        elif "tomorrow" in text or "भोलि" in raw:
+            category = "interviews_tomorrow"
+        elif "today" in text or "आज" in raw:
+            category = "interviews_today"
+        elif asks_latest or "recent" in text or "हालै" in raw:
+            category = "interviews_recent"
+        else:
+            category = "interviews"
     elif asks_published:
         category = "published_today"
     elif asks_closing_tomorrow:
@@ -275,7 +294,9 @@ def _merge_dofe_filters(
     intent: dict[str, Any], previous_search: Optional[dict[str, Any]]
 ) -> tuple[str, dict[str, Optional[str]]]:
     previous_filters = (previous_search or {}).get("filters", {}) if intent["follow_up"] else {}
-    category = "valid" if intent["clear_filters"] else intent["category"]
+    category = intent["category"]
+    if intent["clear_filters"]:
+        category = "interviews" if category in INTERVIEW_FILTERS else "valid"
     filters: dict[str, Optional[str]] = {
         "quick_filter": category,
         "country": None if intent["clear_filters"] else intent["country"] or previous_filters.get("country"),
@@ -615,7 +636,21 @@ def _dofe_reply(intent: dict[str, Any], previous_search: Optional[dict[str, Any]
                     actions.append({"label": label, "href": path + urlencode(params)})
 
     total = result["total"]
-    if intent["count"]:
+    if category in INTERVIEW_FILTERS:
+        label = {
+            "interviews": ("Upcoming interviews", "आगामी अन्तर्वार्ता"),
+            "interviews_recent": ("Upcoming interviews for lots first seen in the last seven days", "हालै थपिएका लटका अन्तर्वार्ता"),
+            "interviews_added_today": ("Upcoming interviews for lots first seen today", "आज थपिएका लटका अन्तर्वार्ता"),
+            "interviews_today": ("Remaining interviews today", "आज बाँकी अन्तर्वार्ता"),
+            "interviews_tomorrow": ("Interviews tomorrow", "भोलिका अन्तर्वार्ता"),
+        }[category]
+        content = (
+            f"{label[1]} · {total} लट। आवेदन खुला रहेको पुष्टि भएको छैन।"
+            if language == "ne" else
+            f"{label[0]} · {total} matching {'lot' if total == 1 else 'lots'}. "
+            "An interview schedule does not confirm that applications are open."
+        )
+    elif intent["count"]:
         if category == "expired":
             content = (
                 f"पुष्टि भएका म्याद सकिएका {total} वटा लटमा {result['total_roles']} पद-अभिलेख भेटिए।"
@@ -655,11 +690,12 @@ def _dofe_reply(intent: dict[str, Any], previous_search: Optional[dict[str, Any]
         "type": "dofe_search",
         "label": "DOFE search",
         "filters": active_filters,
-        "search_type": category,
+        "search_type": "interviews" if category in INTERVIEW_FILTERS else category,
         "scope": result.get("scope", "authenticated_archive" if category == "expired" else "public_reference_discovery"),
         "sort": result["sort"],
         "date_basis": result["date_basis"],
         "checked_at": result["checked_at"],
+        "refresh_at": result.get("refresh_at"),
         "total": total,
         "total_roles": result.get("total_roles", 0),
         "page": page,

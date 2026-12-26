@@ -33,3 +33,10 @@ backend/storage/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local Python tooling and isolated test output
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+/frontend/.vite/

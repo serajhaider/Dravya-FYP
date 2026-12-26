@@ -1,0 +1,94 @@
+{
+  "name": "Dravya – DOFE Interview Enrichment",
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Kathmandu",
+    "executionOrder": "v1",
+    "executionTimeout": 600,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "ba1d76c1-ea61-4d1f-8b86-300f9f00e090",
+      "name": "Every 15 minutes in Nepal",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://interview-runner.invalid/internal/dofe/interviews/batch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 540000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "ba1d76c1-ea61-4d1f-8b86-300f9f00e091",
+      "name": "Process interview queue",
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const stats = $input.first().json;\nif (['duplicate', 'busy'].includes(stats.state)) return [{json: stats}];\nconst required = ['processed','matched','failed_requests','pending_lots','pending_roles','total_lots','lots'];\nif (!required.every(k => Number.isInteger(stats[k]) && stats[k]>=0)) throw new Error('Invalid batch summary');\nif (stats.state !== 'complete' || stats.failed_requests || stats.processed > 5 || stats.matched > stats.processed || stats.lots > stats.processed || stats.pending_lots > stats.total_lots) {\n  throw new Error('Check interview run slot ' + stats.slot + ' and prior node output');\n}\nreturn [{json: stats}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "ba1d76c1-ea61-4d1f-8b86-300f9f00e092",
+      "name": "Verify batch results",
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes in Nepal": {
+      "main": [
+        [
+          {
+            "node": "Process interview queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process interview queue": {
+      "main": [
+        [
+          {
+            "node": "Verify batch results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -6,6 +6,7 @@ from app.core.database import get_db, get_dofe_db
 from app.models.operations import Feedback
 from app.schemas.all import ContactFeedbackRequest
 from app.services.dofe_open_lot_service import DofeOpenLotService
+from app.services.dofe_interview_service import InterviewFilter, INTERVIEW_FILTERS, search_interviews
 
 router = APIRouter(tags=["Public & DOFE References"])
 
@@ -34,7 +35,7 @@ def search_references(
         "closing_today",
         "closing_tomorrow",
         "closing_soon",
-    ] = "valid",
+    ] | InterviewFilter = "valid",
     dofe_db: Session = Depends(get_dofe_db),
 ):
     response.headers["Cache-Control"] = "no-store"
@@ -53,17 +54,22 @@ def search_references(
     if not result.get("db_available"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Verified DOFE deadline information is temporarily unavailable.",
+            detail="DOFE schedules are temporarily unavailable." if quick_filter in INTERVIEW_FILTERS
+            else "Verified DOFE deadline information is temporarily unavailable.",
         )
     return result
 
 
 @router.get("/references/options")
 def get_reference_search_options(
-    response: Response, dofe_db: Session = Depends(get_dofe_db)
+    response: Response, dofe_db: Session = Depends(get_dofe_db),
+    quick_filter: Literal["valid"] | InterviewFilter = "valid",
 ):
     response.headers["Cache-Control"] = "no-store"
-    result = DofeOpenLotService.get_search_options(dofe_db)
+    if quick_filter in INTERVIEW_FILTERS:
+        result = search_interviews(dofe_db, options=True, quick_filter=quick_filter)
+    else:
+        result = DofeOpenLotService.get_search_options(dofe_db)
     if not result.get("db_available"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

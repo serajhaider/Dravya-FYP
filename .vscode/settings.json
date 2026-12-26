@@ -1,0 +1,13 @@
+{
+  "files.exclude": {
+    "backend/.venv": true,
+    "**/node_modules": true,
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.mypy_cache": true,
+    "**/.ruff_cache": true,
+    "frontend/dist": true,
+    "frontend/coverage": true,
+    "backend/htmlcov": true
+  }
+}

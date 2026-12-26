@@ -1142,7 +1142,14 @@ def test_dofe_live_search_categories_and_pagination_with_isolated_records():
     rows = []
 
     def add(lot, skill, deadline, first_seen, *, last_seen=None, label=None, country="Qatar", status=None):
-        raw = {"applicationDeadline": deadline} if deadline and lot != "J" else {}
+        raw = {}
+        if deadline and lot != "J":
+            # Fixtures specify the actual cutoff time, including the local offset.
+            fmt = "%m/%d/%Y %I:%M:%S %p" if " " in deadline else "%m/%d/%Y"
+            cutoff = datetime.strptime(deadline, fmt).replace(tzinfo=tz)
+            if " " not in deadline:
+                cutoff = cutoff.replace(hour=17)
+            raw["applicationDeadline"] = cutoff.isoformat()
         if status:
             raw["jobStatus"] = status
         rows.append({
@@ -1180,7 +1187,7 @@ def test_dofe_live_search_categories_and_pagination_with_isolated_records():
     add("M", "Expired today", "12/19/2026", datetime(2026, 12, 20, 10, tzinfo=tz))
     add("N", "Driver", "12/25/2026", datetime(2026, 12, 20, 10, tzinfo=tz), status="withdrawn")
     add("O", "Pilot", "12/27/2026", datetime(2026, 12, 20, 10, tzinfo=tz))
-    rows[-1]["raw_json"]["applicationDeadlineAt"] = "12/29/2026"
+    rows[-1]["raw_json"]["applicationDeadlineAt"] = "2026-12-29T17:00:00+05:45"
     add("P", "Pilot", "12/27/2026", datetime(2026, 12, 20, 10, tzinfo=tz), status="cancelled")
     rows[3]["company_name"] = "A &amp;amp; B"
     add("Q", "Chef", "12/25/2026", datetime(2026, 12, 19, 10, tzinfo=tz))
@@ -1206,7 +1213,7 @@ def test_dofe_live_search_categories_and_pagination_with_isolated_records():
                 ]
             return MappingResult(selected_rows)
 
-    schema = {"dofe_lots": [
+    schema = {"dofe_search_listings": [
         "lot_detail_id", "lot_no", "skill_name", "company_name", "country_name",
         "salary_text", "currency", "deadline_label", "deadline_date_text",
         "first_seen_at", "last_seen_at", "raw_json",
@@ -1246,6 +1253,10 @@ def test_dofe_live_search_categories_and_pagination_with_isolated_records():
         "app.services.dofe_open_lot_service.DofeReferenceService.inspect_schema_columns", return_value=schema
     ):
         tomorrow = datetime(2026, 12, 21, 0, 0, tzinfo=tz)
+        cutoff = now.replace(hour=17)
+        assert DofeOpenLotService.get_lot_detail(db, "G", as_of=cutoff - timedelta(seconds=1))["lot_no"] == "G"
+        assert not DofeOpenLotService.get_lot_detail(db, "G", as_of=cutoff)["found"]
+        assert DofeOpenLotService.search_lots(db, quick_filter="closing_today", as_of=tomorrow)["items"][0]["lot_no"] == "E"
         assert not DofeOpenLotService.get_lot_detail(db, "G", as_of=tomorrow)["found"]
         assert DofeOpenLotService.get_lot_detail(db, "E", as_of=now)["jobs"] == valid["items"][2]["jobs"]
         assert DofeOpenLotService.search_lots(db, country="UAE", as_of=now)["total"] == 0
@@ -1268,7 +1279,7 @@ def test_dofe_live_search_categories_and_pagination_with_isolated_records():
             "deadline_date_text": "12/24/2026",
             "first_seen_at": created,
             "last_seen_at": created,
-            "raw_json": {"applicationDeadline": "12/24/2026"},
+            "raw_json": {"applicationDeadline": "2026-12-24T17:00:00+05:45"},
         })
     page_rows.extend(rows[:1] + rows[-5:])
 
@@ -1466,6 +1477,10 @@ def test_live_dofe_selection_and_ai_counts_use_same_roles(test_ctx):
     client.app.dependency_overrides[get_dofe_db] = lambda: db
     with patch("app.services.dofe_open_lot_service.DofeReferenceService.inspect_schema_columns",
                return_value={"dofe_lots": list(rows[0])}):
+        assert client.get("/api/v1/references").status_code == 503
+        assert client.get("/api/v1/references/options").status_code == 503
+    with patch("app.services.dofe_open_lot_service.DofeReferenceService.inspect_schema_columns",
+               return_value={"dofe_search_listings": list(rows[0])}):
         result = client.get("/api/v1/references").json()
         assert result["total"] == result["total_roles"] == 1
         assert client.get("/api/v1/references?quick_filter=unknown").status_code == 422
@@ -1479,6 +1494,14 @@ def test_live_dofe_selection_and_ai_counts_use_same_roles(test_ctx):
                                    json={"content": prompt, "language": "en"})
             return response.json()["assistant_message"]["citations"][0]
 
+        assert ask("show valid lots")["total"] == result["total"]
+        qatar = ask("only Qatar")
+        assert qatar["filters"]["country"] == "Qatar"
+        assert qatar["total"] == client.get("/api/v1/references?country=Qatar").json()["total"]
+        from urllib.parse import parse_qs, urlsplit
+        target = urlsplit(ask("view all results")["actions"][0]["href"])
+        assert target.path == "/references"
+        assert parse_qs(target.query) == {"country": ["Qatar"], "quick_filter": ["valid"], "page": ["1"]}
         assert ask("How many current DOFE lots?")["total"] == result["total"]
         public = client.post("/api/v1/ai/public-help", json={"content": "How many valid DOFE lots?", "language": "en"})
         assert public.json()["citations"][0]["total"] == result["total"]
@@ -1510,11 +1533,14 @@ def test_n8n_evidence_is_bound_to_the_official_listing_and_explicit_label():
         "masterLotID": 9001, "skillID": 72,
         "sourceUrl": "https://foreignjob.dofe.gov.np/Home/Detail/50",
         "observedAt": "2026-12-23T09:00:00+05:45",
-        "confirmed": True, "deadline": "2026-12-24", "label": "Application deadline",
+        "confirmed": True, "deadline": "2026-12-24T16:00:00+05:45", "label": "Application deadline",
     }
     raw = {"lot_no": "5001", "lot_detail_id": 50, "deadLineDate": "2029-01-01", "dravyaApplication": evidence,
            "company_name": "Example", "country_name": "Qatar", "skill_name": "Welder"}
-    assert _application_evidence(raw) == (parse_deadline("2026-12-24"), None, False)
+    assert _application_evidence(raw) == (parse_deadline(evidence["deadline"]), None, False)
+    for bad in ("2026-12-24", "12/24/2026", "2026-12-24T16:00", "2026-12-24T16:00+05:99"):
+        assert _application_evidence({"applicationDeadline": bad})[0] is None
+        assert _application_evidence({**raw, "dravyaApplication": {**evidence, "deadline": bad}})[0] is None
     for change in [{"label": "Interview"}, {"confirmed": False}, {"lotNo": "5002"}, {"lotDetailID": 51},
                    {"sourceUrl": "https://example.com"}, {"deadline": "2026-02-31"}, {"skillName": "Driver"},
                    {"companyName": "Other"}, {"countryName": "UAE"}, {"skillID": None}, {"masterLotID": 0},

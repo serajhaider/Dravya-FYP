@@ -62,7 +62,7 @@ export async function getCsrfToken() {
   return csrfTokenRequest;
 }
 
-export async function apiRequest(path, options = {}) {
+export async function apiRequest(path, options = {}, retryExpired = true) {
   const headers = { ...(options.headers || {}) };
   if (!(options.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
@@ -94,6 +94,11 @@ export async function apiRequest(path, options = {}) {
     err.status = res.status;
     err.kind = res.status === 422 ? 'validation' : res.status === 503 || res.status >= 500 ? 'service' : 'request';
     throw err;
+  }
+  // A slow response may have crossed the next cutoff or Nepal midnight in flight.
+  if (method === 'GET' && /^\/references(?:[/?]|$)/.test(path) && Date.parse(data?.refresh_at) <= Date.now()) {
+    if (retryExpired) return apiRequest(path, options, false);
+    throw new Error('Could not verify current DOFE results. Check your device clock and try again.');
   }
   return data;
 }

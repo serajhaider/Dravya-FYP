@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DofeResultList } from '../components/ai/DofeResultList';
 
@@ -13,6 +13,29 @@ function renderList(search) {
 }
 
 describe('Ask Dravya DOFE result cards', () => {
+  it('removes only the interview that has started, retaining later schedules on an older lot', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-26T11:59:59+05:45'));
+      renderList({
+        type: 'dofe_search', search_type: 'interviews', filters: { quick_filter: 'interviews' },
+        total: 1, checked_at: '2026-12-26T11:59:59+05:45', refresh_at: '2026-12-26T12:00:00+05:45',
+        items: [{ lot_no: '100', first_seen_at: '2026-12-01T09:00:00+05:45', jobs: [
+          { skill_name: 'Helper', interviews: [
+            { venue: 'Early venue', starts_at: '2026-12-26T12:00:00+05:45' },
+            { venue: 'Later venue', starts_at: '2026-12-27T11:00:00+05:45' },
+          ] },
+        ] }],
+      });
+      expect(screen.getByText('Early venue')).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.queryByText('Early venue')).toBeNull();
+      expect(screen.getByText('Later venue')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders safe readable lot fields and filtered navigation actions', () => {
     renderList({
       type: 'dofe_search',
