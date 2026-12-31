@@ -5,6 +5,7 @@ from typing import Literal, get_args
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.services.dofe_interview_collector import day, event as parse_event
 from app.services.dofe_open_lot_service import (
     NEPAL_TZ, _country_key, _local_now, _normal_text, _plain_text,
     _skill_matches, normalize_lot_number,
@@ -18,7 +19,8 @@ INTERVIEW_FILTERS = get_args(InterviewFilter)
 # range is only upcoming before the first start, with no inferred daily slots.
 UPCOMING = """
 SELECT s.lot_no, s.company_name, s.country_name, s.skill_name, s.currency, s.agency,
-       s.discovered_at, s.checked_at, s.ad_id, e.value AS event
+       s.discovered_at, s.checked_at, s.ad_id, s.lot_detail_id, e.value AS event,
+       s.raw_json->>'salaryStr' AS salary_text
 FROM public.dofe_interview_sources s
 CROSS JOIN LATERAL jsonb_array_elements(s.interviews) e
 WHERE s.outcome='matched' AND s.checked_at <= :at AND s.discovered_at <= :at
@@ -30,6 +32,62 @@ WHERE s.outcome='matched' AND s.checked_at <= :at AND s.discovered_at <= :at
            ELSE CAST(e.value->>'starts_at' AS timestamptz) > :at END
 ORDER BY s.discovered_at DESC, s.lot_no, s.skill_name, e.value->>'date', e.value->>'starts_at'
 """
+
+
+def _identity(*values):
+    return tuple(" ".join(_plain_text(str(value or "")).split()).casefold() for value in values)
+
+
+def _add_details(db, items):
+    """Enrich only the current page. Neither join can multiply eligible sessions."""
+    if not items:
+        return
+    lots = [lot["lot_no"] for lot in items]
+    checks = db.execute(text("""
+        SELECT s.lot_no, s.lot_detail_id, s.ad_id, s.checked_at, c.evidence
+        FROM public.dofe_interview_sources s
+        JOIN public.dofe_interview_checks c
+          ON (c.lot_no, c.listing_id, c.listing_seen_at, c.checked_at, c.ad_id)
+           = (s.lot_no, s.lot_detail_id, s.last_seen_at, s.checked_at, s.ad_id)
+        WHERE s.lot_no = ANY(:lots) AND s.outcome='matched'
+    """), {"lots": lots}).mappings()
+    evidence = {(r["lot_no"], r["lot_detail_id"], r["ad_id"], r["checked_at"].isoformat()):
+                r["evidence"] for r in checks}
+    conditions = {}
+    for row in db.execute(text("""
+        SELECT lot_no, skill_name, employer_name, recruitment_agency, country,
+               salary_text, currency, contract_period_years, accommodation, food_facility
+        FROM public.dofe_reference_jobs WHERE lot_no = ANY(:lots)
+    """), {"lots": lots}).mappings():
+        key = _identity(row["lot_no"], row["skill_name"], row["employer_name"],
+                        row["recruitment_agency"], row["country"], row["salary_text"], row["currency"])
+        if all(key):
+            conditions[key] = row if key not in conditions else None
+    for lot in items:
+        for job in lot["jobs"]:
+            proof = evidence.get((lot["lot_no"], job["listing_id"], job["ad_id"], job["checked_at"]), {})
+            job.update(master_lot_id=proof.get("masterLotID"), skill_id=proof.get("skillID"),
+                       agency_id=proof.get("raID"))
+            # A stored array can include cancelled or historical rows. Never zip it
+            # to the eligible subset or infer publication dates from other dates.
+            for raw in proof.get("interviewList") or []:
+                try:
+                    published = day(raw["publishedDate"]).isoformat()
+                    source = parse_event(raw)
+                except (ValueError, KeyError, TypeError):
+                    continue
+                for entry in job["interviews"]:
+                    if all(entry.get(k) == v for k, v in source.items()):
+                        dates = entry.setdefault("publication_dates", [])
+                        if published not in dates:
+                            dates.append(published)
+            key = _identity(lot["lot_no"], job["skill_name"], job["company_name"],
+                            job["recruitment_agency"], job["country_name"], job["salary_text"], job["currency"])
+            detail = conditions.get(key)
+            if detail:
+                for field in ("contract_period_years", "accommodation", "food_facility"):
+                    if detail[field]:
+                        job[field] = _plain_text(str(detail[field]))
 
 
 def search_interviews(db, *, as_of=None, page=1, page_size=12, lot_no=None, country=None,
@@ -72,8 +130,10 @@ def search_interviews(db, *, as_of=None, page=1, page_size=12, lot_no=None, coun
             "lot_no": row["lot_no"], "first_seen_at": row["discovered_at"].isoformat(),
             "jobs": {},
         })
-        job = lot["jobs"].setdefault((title, employer, recruiter, country_name), {
+        job = lot["jobs"].setdefault((title, employer, recruiter, country_name, row["ad_id"], row["lot_detail_id"]), {
             "skill_name": title, "company_name": employer, "country_name": country_name,
+            "ad_id": row["ad_id"], "listing_id": row["lot_detail_id"],
+            "salary_text": row["salary_text"], "currency": row["currency"],
             "recruitment_agency": recruiter, "checked_at": row["checked_at"].isoformat(),
             "interviews": [],
         })
@@ -85,6 +145,13 @@ def search_interviews(db, *, as_of=None, page=1, page_size=12, lot_no=None, coun
     offset = (page - 1) * page_size
     items = [{**lot, "jobs": list(lot["jobs"].values())}
              for lot in list(groups.values())[offset:offset + page_size]]
+    try:
+        if items:
+            with db.begin_nested():
+                _add_details(db, items)
+    except SQLAlchemyError:
+        # Optional detail tables may be unavailable on older installations.
+        pass
     return {**common, "search_type": "interviews", "scope": "interview_schedule_only",
             "sort": "discovery_desc", "date_basis": "Upcoming interviews, Asia/Kathmandu",
             "filters": {k: v for k, v in dict(quick_filter=quick_filter, country=country, skill=skill,

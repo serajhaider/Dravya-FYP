@@ -1,18 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { InterviewCard } from '../../features/dofe/InterviewCard';
-
-function decodeText(value) {
-  if (typeof value !== 'string' || typeof document === 'undefined') return value || '';
-  const decoder = document.createElement('textarea');
-  let decoded = value;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    decoder.innerHTML = decoded;
-    if (decoder.value === decoded) break;
-    decoded = decoder.value;
-  }
-  return decoded;
-}
+import { InterviewCard, useInterviewDialog } from '../../features/dofe/InterviewCard';
+import { decodeText, interviewBoundary } from '../../features/dofe/interviewDisplay';
 
 function localDate(value, lang) {
   if (!value) return lang === 'ne' ? 'मिति पुष्टि भएको छैन' : 'Date not verified';
@@ -96,11 +85,6 @@ function ResultCard({ lot, search, lang }) {
   );
 }
 
-function interviewBoundary(event) {
-  // A date without a start time stops qualifying when its Nepal day begins.
-  return Date.parse(event.starts_at || `${event.date}T00:00:00+05:45`);
-}
-
 function dayBoundary(search) {
   if (search.filters?.quick_filter === 'interviews') return Infinity;
   // Date-filtered chat answers refer to the Nepal calendar day they were produced.
@@ -125,6 +109,7 @@ export function DofeResultList({ search, lang = 'en' }) {
       window.removeEventListener('focus', update);
     };
   }, [now, search]);
+  const { open, dialog } = useInterviewDialog(search?.search_type === 'interviews' && dayBoundary(search) > now ? search.items : [], lang);
   if (!search || (
     search.type !== 'dofe_search'
     && search.type !== 'dofe_actions'
@@ -151,8 +136,9 @@ export function DofeResultList({ search, lang = 'en' }) {
   return (
     <section className="mt-3 w-full space-y-2.5" aria-label={lang === 'ne' ? 'DOFE खोज नतिजा' : 'DOFE search results'}>
       {items.map((lot) => interviews
-        ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} />
+        ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} onOpen={open} skill={search.filters?.skill || ''} />
         : <ResultCard key={lot.lot_no} lot={lot} search={search} lang={lang} />)}
+      {dialog}
       {!items.length && search.response_type !== 'count' && search.total > 0 && (
         <p className="text-xs text-[#64748B]">
           {lang === 'ne' ? 'थप नतिजा खोल्न तलको बटन प्रयोग गर्नुहोस्।' : 'Use the action below to open the matching results.'}

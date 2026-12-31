@@ -5,7 +5,8 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useDofeRefresh } from '../features/dofe/useDofeRefresh';
-import { InterviewCard } from '../features/dofe/InterviewCard';
+import { decodeText } from '../features/dofe/interviewDisplay';
+import { InterviewCard, useInterviewDialog } from '../features/dofe/InterviewCard';
 import { normalizeNepaliDigits } from '../features/home/numberUtils';
 
 function filtersFromParams(params) {
@@ -80,9 +81,9 @@ function ReferenceLotCard({ lot, lang }) {
         <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">{badge[ne ? 1 : 0]}</span>
       </div>
       <div>
-        <p className="text-sm text-slate-600">{lot.country_name}</p>
-        <h2 className="mt-1 font-bold text-[#10263A]">{lot.company_name}</h2>
-        {lot.recruitment_agency && <p className="mt-1 text-xs text-slate-600">{ne ? 'भर्ती संस्था' : 'Agency'} · {lot.recruitment_agency}</p>}
+        <p className="text-sm text-slate-600">{decodeText(lot.country_name)}</p>
+        <h2 className="mt-1 font-bold text-[#10263A]">{decodeText(lot.company_name)}</h2>
+        {lot.recruitment_agency && <p className="mt-1 text-xs text-slate-600">{ne ? 'भर्ती संस्था' : 'Agency'} · {decodeText(lot.recruitment_agency)}</p>}
       </div>
       <div className="space-y-2">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
@@ -91,8 +92,8 @@ function ReferenceLotCard({ lot, lang }) {
         {lot.jobs.map((job) => (
           <div key={job.job_key} className="space-y-1 rounded-lg bg-[#F7F9FB] px-3 py-2">
             <div className="flex flex-wrap justify-between gap-1 text-sm">
-              <span>{job.skill_name}</span>
-              <strong className="text-[#086467]">{[job.salary_text, job.currency].filter(Boolean).join(' ') || (ne ? 'तलब उल्लेख छैन' : 'Salary not listed')}</strong>
+              <span>{decodeText(job.skill_name)}</span>
+              <strong className="text-[#086467]">{decodeText([job.salary_text, job.currency].filter(Boolean).join(' ')) || (ne ? 'तलब उल्लेख छैन' : 'Salary not listed')}</strong>
             </div>
             {!sameDeadline && <Deadline at={job.deadline_at} lang={lang} />}
           </div>
@@ -137,6 +138,9 @@ export function ReferencesPage() {
   const hasFilters = quickFilter !== defaultFilter || Object.values(filtersFromParams(searchParams)).some(Boolean);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { open, dialog } = useInterviewDialog(data?.items, lang, {
+    loading, error, searchParams, quickFilter, paginated: data?.total > pageSize,
+  });
   const reqSeq = useRef(0);
   const displayedQuery = useRef('');
   const refreshAt = [data?.refresh_at, options.refresh_at].filter(Boolean).sort()[0];
@@ -151,8 +155,8 @@ export function ReferencesPage() {
       if (cleaned) params.set(k, cleaned);
     });
     const query = params.toString();
-    // Keep the current cards in place during a poll, never past a known expiry.
-    if (!data || displayedQuery.current !== query || Date.parse(refreshAt) <= Date.now()) {
+    // Interview cards discard passed starts locally while their replacement loads.
+    if (!data || displayedQuery.current !== query || (!interviews && Date.parse(refreshAt) <= Date.now())) {
       setLoading(true);
       setData(null);
     }
@@ -271,7 +275,7 @@ export function ReferencesPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#10263A]">
+        <h1 id="references-title" tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-[#10263A]">
           {lang === 'ne' ? 'DOFE सन्दर्भ खोज' : 'DOFE Reference Search'}
         </h1>
         <p className="text-sm text-[#64748B] mt-1">
@@ -514,7 +518,7 @@ export function ReferencesPage() {
       )}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
             <div key={n} className="h-44 rounded-2xl bg-white border border-[#E1E8ED] animate-pulse" />
           ))}
@@ -541,13 +545,14 @@ export function ReferencesPage() {
           </div>
         </section>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {data?.items?.map((lot) => data.search_type === 'interviews'
-            ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} />
+            ? <InterviewCard key={lot.lot_no} lot={lot} lang={lang} onOpen={open} skill={searchParams.get('skill') || ''} />
             : <ReferenceLotCard key={lot.lot_no} lot={lot} lang={lang} />)}
         </div>
       )}
 
+      {dialog}
       {data?.total > (data?.page_size || 12) && (
         <div className="flex items-center justify-between pt-2">
           <button
@@ -666,10 +671,10 @@ export function ReferenceDetailPage() {
             <span className="px-3 py-1 rounded-lg bg-[#EAF7F4] text-[#086467] text-xs font-bold">
               {lang === 'ne' ? 'DOFE लट' : 'DOFE Lot'} #{detail.lot_no}
             </span>
-            <h1 className="text-2xl font-bold text-[#10263A] mt-2">{detail.company_name || (lang === 'ne' ? 'रोजगारदाता उल्लेख छैन' : 'Employer not specified')}</h1>
+            <h1 className="text-2xl font-bold text-[#10263A] mt-2">{decodeText(detail.company_name) || (lang === 'ne' ? 'रोजगारदाता उल्लेख छैन' : 'Employer not specified')}</h1>
             <p className="text-sm text-[#64748B]">
-              {lang === 'ne' ? 'देश:' : 'Country:'} <strong>{detail.country_name || 'N/A'}</strong> • {lang === 'ne' ? 'एजेन्सी:' : 'Agency:'}{' '}
-              <strong>{detail.recruitment_agency || 'N/A'}</strong>
+              {lang === 'ne' ? 'देश:' : 'Country:'} <strong>{decodeText(detail.country_name) || 'N/A'}</strong> • {lang === 'ne' ? 'एजेन्सी:' : 'Agency:'}{' '}
+              <strong>{decodeText(detail.recruitment_agency) || 'N/A'}</strong>
             </p>
           </div>
           {detail.source_url && (
@@ -712,9 +717,9 @@ export function ReferenceDetailPage() {
           <div key={job.job_key} className="bg-white rounded-2xl border border-[#E1E8ED] p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#10263A]">{job.skill_name}</h3>
+                <h3 className="text-lg font-bold text-[#10263A]">{decodeText(job.skill_name)}</h3>
                 <p className="text-sm text-[#087F83] font-semibold">
-                  {lang === 'ne' ? 'तलब:' : 'Salary:'} {job.salary_text || (lang === 'ne' ? 'उल्लेख छैन' : 'Not listed')} {job.currency || ''}
+                  {lang === 'ne' ? 'तलब:' : 'Salary:'} {decodeText(job.salary_text) || (lang === 'ne' ? 'उल्लेख छैन' : 'Not listed')} {decodeText(job.currency) || ''}
                 </p>
                 <Deadline at={job.deadline_at} lang={lang} />
                 {job.source_url && job.source_url !== detail.source_url && (
@@ -750,17 +755,17 @@ export function ReferenceDetailPage() {
               </div>
               <div className="p-3 rounded-lg bg-[#F7F9FB]">
                 <div className="text-[#64748B]">{lang === 'ne' ? 'करार अवधि' : 'Contract Period'}</div>
-                <div className="font-semibold text-[#10263A] mt-0.5">{job.contract_period || (lang === 'ne' ? 'उल्लेख छैन' : 'Not specified')}</div>
+                <div className="font-semibold text-[#10263A] mt-0.5">{decodeText(job.contract_period) || (lang === 'ne' ? 'उल्लेख छैन' : 'Not specified')}</div>
               </div>
               <div className="p-3 rounded-lg bg-[#F7F9FB]">
                 <div className="text-[#64748B]">{lang === 'ne' ? 'आवास / खाना' : 'Accommodation / Food'}</div>
                 <div className="font-semibold text-[#10263A] mt-0.5">
-                  {job.accommodation || (lang === 'ne' ? 'उपलब्ध छैन' : 'N/A')} / {job.food || (lang === 'ne' ? 'उपलब्ध छैन' : 'N/A')}
+                  {decodeText(job.accommodation) || (lang === 'ne' ? 'उपलब्ध छैन' : 'N/A')} / {decodeText(job.food) || (lang === 'ne' ? 'उपलब्ध छैन' : 'N/A')}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-[#F7F9FB]">
                 <div className="text-[#64748B]">{lang === 'ne' ? 'सेवा शुल्क विवरण' : 'Service Charge Info'}</div>
-                <div className="font-semibold text-[#10263A] mt-0.5">{job.service_charge || (lang === 'ne' ? 'उल्लेख छैन' : 'Not specified')}</div>
+                <div className="font-semibold text-[#10263A] mt-0.5">{decodeText(job.service_charge) || (lang === 'ne' ? 'उल्लेख छैन' : 'Not specified')}</div>
               </div>
             </div>
           </div>

@@ -118,3 +118,34 @@ def test_tied_ids_require_distinct_pay_and_fresh_identity():
     source["same_pay"] = 1
     assert resolve(portal, source, [dict(row, salaryStr="2000")], {})[0] == "ambiguous"
     portal.get.assert_not_called()
+
+
+def test_page_enrichment_is_role_specific_and_keeps_one_lot():
+    from datetime import datetime
+    from app.services.dofe_interview_collector import NPT
+
+    at = datetime(2026, 12, 27, 12, tzinfo=NPT)
+    raw = dict(DATE, publishedDate='12/19/2026 12:00:00 AM', publisherName='Original daily')
+    base = dict(lot_no='123456', company_name='Test &amp; Co', country_name='UAE',
+                agency='Agency', discovered_at=at, checked_at=at, salary_text='1000', currency='AED')
+    rows = [dict(base, lot_detail_id=i, ad_id=i+10, skill_name=title, event=event(raw))
+            for i, title in enumerate(['Driver', 'Cook'], 1)]
+    rows.append(dict(rows[0], lot_no='888888'))
+    checks = [dict(row, evidence={'masterLotID': 9, 'skillID': row['lot_detail_id'],
+                   'interviewList': [dict(raw, interviewVenue='Unrelated', publishedDate='12/01/2026 12:00:00 AM'), raw]})
+              for row in rows[:2]]
+    ref = dict(base, employer_name='Test & Co', recruitment_agency='Agency', country='UAE',
+               contract_period_years='2', accommodation='Provided', food_facility='')
+    details = [dict(ref, skill_name='Driver'), dict(ref, skill_name='Cook', employer_name='Another')]
+    db = MagicMock()
+    db.execute.return_value.mappings.side_effect = [MagicMock(all=lambda: rows), checks, details]
+    result = search_interviews(db, as_of=at, page_size=1)
+    assert result['total'] == 2 and result['total_roles'] == 3
+    assert len(result['items']) == 1
+    driver, cook = result['items'][0]['jobs']
+    assert driver['contract_period_years'] == '2' and driver['accommodation'] == 'Provided'
+    assert 'contract_period_years' not in cook
+    assert driver['master_lot_id'] == cook['master_lot_id'] == 9
+    assert driver['ad_id'] != cook['ad_id']
+    assert driver['interviews'][0]['publication_dates'] == ['2026-12-19']
+    assert db.execute.call_args_list[1].args[1]['lots'] == ['123456']
