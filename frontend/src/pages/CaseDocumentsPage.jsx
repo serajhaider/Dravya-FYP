@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { Bot, Download, Eye, FileText, Trash2, UploadCloud } from 'lucide-react';
 import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
 import { CaseSubNav } from '../components/CaseSubNav';
@@ -7,6 +7,8 @@ import { StatusBadge } from '../components/StatusBadge';
 
 export function CaseDocumentsPage() {
   const { caseId } = useParams();
+  const { fail } = useOutletContext();
+  const [ready, setReady] = useState(false);
   const [docs, setDocs] = useState([]);
   const [docType, setDocType] = useState('offer_letter');
   const [file, setFile] = useState(null);
@@ -16,8 +18,11 @@ export function CaseDocumentsPage() {
   const [summarizingId, setSummarizingId] = useState(null);
 
   const loadDocs = async () => {
-    const res = await apiRequest(`/cases/${caseId}/documents`);
-    setDocs(res);
+    try {
+      const res = await apiRequest(`/cases/${caseId}/documents`);
+      setDocs(res);
+      setReady(true);
+    } catch (err) { fail(err); }
   };
 
   useEffect(() => {
@@ -72,6 +77,7 @@ export function CaseDocumentsPage() {
     }
   };
 
+  if (!ready) return <div role="status">…</div>;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">

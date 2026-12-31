@@ -98,6 +98,7 @@ export function AskDravyaPage() {
   }, [archiveMode, archivePage, searchParams, archiveRetry, lang]);
 
   const loadInitial = async () => {
+    const sequence = ++conversationLoadSequence.current;
     const [st, convs, myCases] = await Promise.all([
       apiRequest('/ai/status'),
       apiRequest('/ai/conversations'),
@@ -106,12 +107,13 @@ export function AskDravyaPage() {
     setAiStatus(st);
     setConversations(convs);
     setCases(myCases);
-    if (convs.length > 0) {
+    if (convs.length > 0 && sequence === conversationLoadSequence.current) {
       const detail = await apiRequest(`/ai/conversations/${convs[0].id}`);
+      if (sequence !== conversationLoadSequence.current) return;
       setActiveConv(detail);
       activeConversationId.current = detail.id;
       setMode(detail.mode);
-      if (detail.case_id) setSelectedCaseId(String(detail.case_id));
+      setSelectedCaseId(detail.case_id ? String(detail.case_id) : '');
     }
   };
 
@@ -122,7 +124,7 @@ export function AskDravyaPage() {
   useEffect(() => {
     const pane = messagesRef.current;
     if (pane) pane.scrollTop = archiveMode || !activeConv?.messages?.length ? 0 : pane.scrollHeight;
-  }, [activeConv?.id, activeConv?.messages?.length, archiveMode, archivePage]);
+  }, [activeConv?.id, activeConv?.messages?.length, sending, archiveMode, archivePage]);
 
   const openConversation = async (id) => {
     const sequence = ++conversationLoadSequence.current;
@@ -130,13 +132,14 @@ export function AskDravyaPage() {
     const detail = await apiRequest(`/ai/conversations/${id}`);
     if (sequence !== conversationLoadSequence.current) return;
     activeConversationId.current = detail.id;
+    setInput('');
     setActiveConv(detail);
     setMode(detail.mode);
-    if (detail.case_id) setSelectedCaseId(String(detail.case_id));
+    setSelectedCaseId(detail.case_id ? String(detail.case_id) : '');
   };
 
   const createNewConversation = async () => {
-    conversationLoadSequence.current += 1;
+    const sequence = ++conversationLoadSequence.current;
     const conv = await apiRequest('/ai/conversations', {
       method: 'POST',
       body: JSON.stringify({
@@ -147,6 +150,7 @@ export function AskDravyaPage() {
       }),
     });
     const detail = await apiRequest(`/ai/conversations/${conv.id}`);
+    if (sequence !== conversationLoadSequence.current) return null;
     activeConversationId.current = detail.id;
     setActiveConv(detail);
     const list = await apiRequest('/ai/conversations');
@@ -162,6 +166,9 @@ export function AskDravyaPage() {
     if (activeConv?.id === id) {
       const next = list.length > 0 ? await apiRequest(`/ai/conversations/${list[0].id}`) : null;
       activeConversationId.current = next?.id || null;
+      setMode(next?.mode || 'help');
+      setSelectedCaseId(next?.case_id ? String(next.case_id) : '');
+      setInput('');
       setActiveConv(next);
     }
   };
@@ -177,6 +184,7 @@ export function AskDravyaPage() {
       if (!conv) {
         conv = await createNewConversation();
       }
+      if (!conv || activeConversationId.current !== conv.id) return;
       targetConversationId = conv.id;
       activeConversationId.current = conv.id;
       if (!promptOverride) setInput('');
@@ -301,6 +309,9 @@ export function AskDravyaPage() {
             value={mode}
             onChange={(e) => {
               const nextMode = e.target.value;
+              conversationLoadSequence.current += 1;
+              setInput('');
+              setSelectedCaseId('');
               setMode(nextMode);
               activeConversationId.current = null;
               setActiveConv(null);
@@ -315,6 +326,9 @@ export function AskDravyaPage() {
             <select
               value={selectedCaseId}
               onChange={(e) => {
+                conversationLoadSequence.current += 1;
+                activeConversationId.current = null;
+                setInput('');
                 setSelectedCaseId(e.target.value);
                 setActiveConv(null);
               }}
@@ -376,7 +390,7 @@ export function AskDravyaPage() {
           </div>
           {aiStatus && !aiStatus.configured && (
             <span className="px-3 py-1 rounded-full bg-[#FFF7ED] text-[#B76A18] text-xs font-semibold border border-[#B76A18]/30">
-              {lang === 'ne' ? 'AI सेटअप गरिएको छैन' : 'AI Not Configured'}
+              {lang === 'ne' ? 'स्थानीय उत्तर' : 'Local answers'}
             </span>
           )}
         </div>
@@ -387,13 +401,13 @@ export function AskDravyaPage() {
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
               <span>
                 {lang === 'ne'
-                  ? 'Ask Dravya AI अहिले सेटअप गरिएको छैन। कागजात प्रमाणीकरण र तुलना भने उपलब्ध छन्।'
-                  : aiStatus.message}
+                  ? 'केस र DOFE का विवरण स्थानीय रूपमा उपलब्ध छन्।'
+                  : 'Case evidence and DOFE searches work locally. Other answers require a configured AI provider.'}
               </span>
             </div>
           )}
 
-          {user && !user.ai_consent_accepted_at && (
+          {aiStatus?.configured && user && !user.ai_consent_accepted_at && (
             <div className="mx-4 mt-4 p-3.5 rounded-xl bg-[#F7F9FB] border border-[#E1E8ED] flex flex-wrap items-center justify-between gap-3 text-xs text-[#182532]">
               <span>
                 {lang === 'ne'

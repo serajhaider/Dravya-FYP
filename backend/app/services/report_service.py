@@ -1,5 +1,12 @@
 from datetime import datetime, timezone
 from typing import Any
+from importlib.util import find_spec
+from pathlib import Path
+from zoneinfo import ZoneInfo
+import os
+import re
+
+from fastapi import HTTPException
 
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
@@ -17,11 +24,100 @@ DISCLAIMER_TEXT = (
 )
 
 
-def _latin_safe(text: Any) -> str:
-    if text is None:
-        return "-"
-    s = str(text)
-    return s.encode("latin-1", errors="replace").decode("latin-1")
+def printable(value):
+    text = str(value if value is not None else "-")
+    text = re.sub(r"(?i)(?:https?://|file:/|[a-z]:[\\/]|/(?:home|var|users|tmp|srv)/)\S+", "[private link removed]", text)
+    text = re.sub(r"(?i)\b(password|secret|token|api[_-]?key|authorization)\s*[:=]\s*\S+", "[redacted]", text)
+    return re.sub(r"[\x00-\x08\x0b-\x1f]", " ", text)
+
+
+class VerificationPDF(FPDF):
+    def __init__(self, case_id, generated):
+        super().__init__()
+        self.case_id = case_id
+        self.generated = generated
+        self.set_margins(15, 24, 15)
+        self.set_auto_page_break(True, 18)
+        self.set_title(f"Dravya verification report - Case {case_id}")
+        self.set_creator("Dravya")
+        fonts = [os.environ.get("DRAVYA_REPORT_FONT"), "C:/Windows/Fonts/Nirmala.ttc",
+                 "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"]
+        font = next((Path(path) for path in fonts if path and Path(path).is_file()), None)
+        self.unicode_ready = False
+        if font and find_spec("uharfbuzz"):
+            self.add_font("Report", fname=font)
+            self.set_text_shaping(True)
+            self.unicode_ready = True
+
+    def header(self):
+        self.set_xy(15, 9)
+        self.set_font("Helvetica", "B", 12)
+        self.set_text_color(9, 101, 102)
+        self.cell(75, 8, f"DRAVYA    /    CASE {self.case_id}")
+        self.set_font("Helvetica", "", 9)
+        self.cell(105, 8, self.generated, align="R")
+        self.set_draw_color(179, 210, 212)
+        self.line(15, 19, 195, 19)
+        self.set_xy(15, 24)
+
+    def footer(self):
+        self.set_y(-14)
+        self.set_font("Helvetica", "", 9)
+        self.set_text_color(75, 97, 115)
+        self.cell(135, 7, "Private case report   /   Check original documents before acting")
+        self.cell(45, 7, f"Page {self.page_no()}", align="R")
+
+    def heading(self, text):
+        if self.will_page_break(24):
+            self.add_page()
+        self.set_font("Helvetica", "B", 12)
+        self.set_text_color(9, 101, 102)
+        self.ln(3)
+        self.cell(0, 9, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    def paragraph(self, value, *, strong=False):
+        value = printable(value)
+        if any(ord(ch) > 255 for ch in value):
+            if not self.unicode_ready:
+                raise HTTPException(503, "Unicode PDF support requires a Devanagari font and uharfbuzz.")
+            self.set_font("Report", size=10)
+            self.set_fallback_fonts(["Helvetica"], exact_match=False)
+        else:
+            self.set_font("Helvetica", "B" if strong else "", 10)
+        self.set_text_color(*((20, 43, 63) if strong else (54, 75, 94)))
+        self.multi_cell(0, 5.6, value, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    def terms(self, items):
+        # Use a repeating column key and flowing rows so even a single long correction can split.
+        for item in items:
+            if self.will_page_break(36):
+                self.add_page()
+                self.heading("Reviewed terms (continued)")
+            name = item["compared_field"].replace("_", " ").title()
+            self.set_fill_color(231, 245, 243)
+            self.set_text_color(15, 62, 73)
+            self.set_font("Helvetica", "B", 10)
+            self.cell(0, 7, f"  {name}   /   {item['outcome'].replace('_', ' ')}",
+                      fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            details = item["calculation_details"] or {}
+            evidence = details.get("evidence", {})
+            for source in ("offer", "contract"):
+                doc = evidence.get(source + "_document") or {}
+                page = doc.get("source_page")
+                label = source.title() + (f" p.{page}" if page else "")
+                label += " / " + (doc.get("review_status") or "unverified")
+                self.paragraph(f"{label}  |  {item[source + '_value'] or 'Missing'}")
+                if doc.get("reviewed_value") is not None and doc["reviewed_value"] != doc.get("extracted_value"):
+                    self.paragraph(f"Original extraction  |  {doc.get('extracted_value') or 'Missing'}")
+            if evidence.get("dofe_reference") or item["reference_value"] is not None:
+                self.paragraph(f"DOFE  |  {item['reference_value'] or 'Unavailable'}")
+            if details.get("prior_review", {}).get("notes") and item["outcome"] == "match":
+                self.paragraph("Previous review note  |  " + details["prior_review"]["notes"])
+            if details.get("reason"):
+                self.paragraph(details["reason"])
+            if item["is_outdated"]:
+                self.paragraph("Recalculate before relying on this result.")
+            self.ln(2)
 
 
 class CaseReportService:
@@ -47,6 +143,7 @@ class CaseReportService:
                 "contract_value": c.contract_value,
                 "reference_value": c.reference_value,
                 "outcome": c.outcome,
+                "calculation_details": c.calculation_details,
                 "is_outdated": c.is_outdated,
             }
             for c in case.comparisons
@@ -94,6 +191,10 @@ class CaseReportService:
             "findings": findings,
             "dofe_reference": case.selected_reference_snapshot,
             "payment_summary": {
+                "risks": payment_summary["risks"],
+                "entries": [dict(id=p.id, payment_date=p.payment_date, amount=f"{p.amount:.2f}", currency=p.currency,
+                                 category=p.category, has_receipt=bool(p.receipt_storage_path))
+                            for p in payment_summary["items"]],
                 "count": payment_summary["count"],
                 "totals_by_currency": payment_summary["totals_by_currency"],
                 "with_receipt": payment_summary["with_receipt"],
@@ -110,81 +211,51 @@ class CaseReportService:
     @classmethod
     def generate_pdf_bytes(cls, db: Session, case: VerificationCase) -> bytes:
         report = cls.build_report_data(db, case)
-        pdf = FPDF()
-        pdf.set_auto_page_break(auto=True, margin=15)
+        local = datetime.fromisoformat(report["generated_at"]).astimezone(ZoneInfo("Asia/Kathmandu"))
+        pdf = VerificationPDF(case.id, local.strftime("%d %b %Y   %H:%M:%S Nepal time"))
         pdf.add_page()
-
-        pdf.set_font("Helvetica", "B", 16)
-        pdf.cell(0, 10, "Dravya - Verification Case Summary Report", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-        pdf.set_font("Helvetica", "", 9)
-        pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(0, 5, _latin_safe(report["disclaimer"]))
-        pdf.ln(3)
-
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 8, "1. Case Details", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("Helvetica", "", 10)
-        c = report["case"]
-        for label, val in [
-            ("Title", c["title"]),
-            ("Destination Country", c["destination_country"]),
-            ("Job Position", c["job_position"]),
-            ("Employer", c["employer_name"]),
-            ("Recruitment Agency", c["recruitment_agency"]),
-            ("DOFE Lot No", c["dofe_lot_no"]),
-            ("Status", c["status"]),
-        ]:
-            pdf.cell(0, 6, _latin_safe(f"{label}: {val or 'Not specified'}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-        pdf.ln(3)
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 8, "2. Document Comparisons", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("Helvetica", "", 9)
+        pdf.heading("Employment verification report")
+        pdf.paragraph(case.title, strong=True)
+        pdf.paragraph(" / ".join(x for x in (case.job_position, case.destination_country, case.status.replace("_", " ")) if x))
+        if case.notes:
+            pdf.paragraph(f"Case notes  |  {case.notes}")
+        ref = report["dofe_reference"]
+        if not ref:
+            pdf.paragraph("DOFE reference not linked")
+        else:
+            pdf.heading(f"DOFE lot {case.dofe_lot_no}")
+            pdf.paragraph(" / ".join(str(ref[k]) for k in ("skill_name", "company_name", "country_name", "recruitment_agency") if ref.get(k)))
+            pdf.paragraph(f"DOFE listing | Retrieved {ref.get('retrieved_at') or 'unknown'}")
+            if ref.get("historical"):
+                pdf.paragraph(f"Archived ad {ref['ad_id']} / Round {ref['master_lot_id']} / Skill {ref['skill_id']} / Agency {ref['agency_id']}")
+                pdf.paragraph("Historical evidence only. Ad IDs can change. Application availability is unconfirmed.")
+        pdf.heading("Reviewed terms")
+        pdf.terms(report["comparisons"])
         if not report["comparisons"]:
-            pdf.cell(0, 6, "No comparisons generated yet.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        else:
-            for comp in report["comparisons"]:
-                line = (
-                    f"- {comp['compared_field']}: Offer='{comp['offer_value'] or 'Missing'}' | "
-                    f"Contract='{comp['contract_value'] or 'Missing'}' | "
-                    f"DOFE='{comp['reference_value'] or '-'}' -> {comp['outcome']}"
-                )
-                pdf.set_x(pdf.l_margin)
-                pdf.multi_cell(0, 5, _latin_safe(line))
-
-        pdf.ln(3)
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 8, "3. Explainable Findings", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("Helvetica", "", 9)
+            pdf.paragraph("No comparisons generated yet.")
+        pdf.heading("Findings and review")
         if not report["findings"]:
-            pdf.cell(0, 6, "No discrepancy findings recorded.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        else:
-            for f in report["findings"]:
-                pdf.set_x(pdf.l_margin)
-                pdf.multi_cell(
-                    0,
-                    5,
-                    _latin_safe(f"[{f['review_status'].upper()}] {f['title']}: {f['description']}"),
-                )
-
-        pdf.ln(3)
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 8, "4. Recruitment Payments & Checklist", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("Helvetica", "", 9)
-        ps = report["payment_summary"]
-        totals_str = ", ".join(f"{amt:g} {cur}" for cur, amt in ps["totals_by_currency"].items()) or "None recorded"
-        pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(
-            0,
-            5,
-            _latin_safe(
-                f"Recorded payments: {ps['count']} ({totals_str}). "
-                f"With receipts: {ps['with_receipt']}, Without receipts: {ps['without_receipt']}."
-            ),
-        )
+            pdf.paragraph("No findings recorded.")
+        for finding in report["findings"]:
+            pdf.paragraph(f"{finding['title']} / {finding['review_status']}", strong=True)
+            pdf.paragraph(finding["description"])
+            if finding["user_notes"]:
+                pdf.paragraph("Review notes  |  " + finding["user_notes"])
+        if pdf.will_page_break(135) and report["payment_summary"]["entries"]:
+            pdf.add_page()
+        pdf.heading("Payment evidence")
+        payments = report["payment_summary"]
+        for row in payments["entries"]:
+            receipt = "Receipt attached" if row["has_receipt"] else "Receipt missing"
+            pdf.paragraph(f"#{row['id']} / {row['payment_date']} / {row['category'].replace('_', ' ')} / "
+                          f"{row['currency']} {row['amount']} / {receipt}")
+        for risk in payments["risks"]:
+            pdf.paragraph(risk["evidence"], strong=True)
+            pdf.paragraph(risk["reason"] + " " + risk["action"])
+        totals = ", ".join(f"{k} {v:.2f}" for k, v in payments["totals_by_currency"].items())
+        pdf.paragraph("Totals  |  " + (totals or "No payments recorded"))
         ck = report["checklist"]
-        pdf.cell(0, 6, f"Checklist progress: {ck['checked']} of {ck['total']} items reviewed.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-        out = pdf.output()
-        return bytes(out) if isinstance(out, (bytes, bytearray)) else str(out).encode("latin-1")
+        pdf.paragraph(f"Checklist  |  {ck['checked']} of {ck['total']} items reviewed")
+        pdf.heading("Scope of this report")
+        pdf.paragraph(report["disclaimer"])
+        return bytes(pdf.output())

@@ -9,6 +9,7 @@ from app.models.comparison import Comparison, Finding
 from app.models.document import Document, ExtractedCondition
 from app.models.operations import VerificationChecklistItem
 from app.models.user import User
+from app.services.case_reference import lookup_roles
 from app.services.dofe_open_lot_service import DofeOpenLotService, normalize_lot_number
 
 DEFAULT_CHECKLIST_KEYS = [
@@ -172,7 +173,15 @@ class VerificationCaseService:
         job_key: str,
     ) -> VerificationCase:
         lot_no = normalize_lot_number(lot_no)
-        selected_job = cls._current_reference(dofe_db, lot_no, job_key)
+        if job_key.startswith("history-"):
+            result = lookup_roles(dofe_db, lot_no)
+            if result["status"] == "unavailable":
+                raise HTTPException(503, "Historical evidence is temporarily unavailable.")
+            selected_job = next((j for j in result["jobs"] if j["job_key"] == job_key), None)
+            if not selected_job:
+                raise HTTPException(409, "Role evidence changed or conflicts. Search and confirm again.")
+        else:
+            selected_job = cls._current_reference(dofe_db, lot_no, job_key)
         case.dofe_lot_no = lot_no
         case.selected_reference_job_key = job_key
         case.selected_reference_snapshot = selected_job
@@ -183,8 +192,7 @@ class VerificationCaseService:
             action="case.dofe_linked",
             description=f"Linked DOFE lot {lot_no} ({selected_job.get('skill_name', 'selected position')}).",
         )
-        db.commit()
-        db.refresh(case)
+        db.flush()  # Commit the selection together with the comparisons.
         return case
 
     @staticmethod

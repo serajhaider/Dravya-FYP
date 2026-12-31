@@ -58,7 +58,8 @@ def download_document(
         path=str(file_path),
         media_type=doc.mime_type,
         filename=doc.original_filename,
-        headers={"Content-Disposition": f'{disposition}; filename="{doc.original_filename}"'},
+        content_disposition_type=disposition,
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -144,7 +145,7 @@ def download_payment_receipt(
     db: Session = Depends(get_db),
 ):
     p = db.get(RecruitmentPayment, payment_id)
-    if not p or (p.user_id != current_user.id and current_user.role != "admin"):
+    if not p or p.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found.")
     if not p.receipt_storage_path or not Path(p.receipt_storage_path).exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Receipt file not found.")
@@ -152,4 +153,5 @@ def download_payment_receipt(
         path=p.receipt_storage_path,
         media_type=p.receipt_mime_type or "application/octet-stream",
         filename=p.receipt_filename or "receipt",
+        headers={"Cache-Control": "private, no-store"},
     )

@@ -23,11 +23,17 @@ export function AuthProvider({ children }) {
     sessionStorage.setItem('dravya_otp_expires_at', String(Date.now() + 10 * 60 * 1000));
   };
 
+  const notifyTabs = () => {
+    try { localStorage.setItem('dravya_session_changed', String(Date.now())); }
+    catch { /* Storage can be disabled in private windows. */ }
+  };
+
   const requireCurrentSession = async () => {
     const currentUser = await refreshUser();
     if (!currentUser) {
       throw new Error('Your sign-in could not be restored. Please try again.');
     }
+    notifyTabs();
     return currentUser;
   };
 
@@ -39,11 +45,12 @@ export function AuthProvider({ children }) {
       applyUser(me);
       return me;
     } catch (error) {
+      if (version !== sessionVersion.current) return null;
       applyUser(null);
       if (error.status !== 401) throw error;
       return null;
     } finally {
-      setLoading(false);
+      if (version === sessionVersion.current) setLoading(false);
     }
   };
 
@@ -53,14 +60,18 @@ export function AuthProvider({ children }) {
       if (active) applyUser(null);
     });
     const restore = (event) => {
-      if (event.persisted) {
+      if (event.persisted || event.key === 'dravya_session_changed') {
+        sessionVersion.current += 1;
+        applyUser(null);
         setLoading(true);
         refreshUser().catch(() => applyUser(null));
       }
     };
     window.addEventListener('pageshow', restore);
+    window.addEventListener('storage', restore);
     return () => {
       window.removeEventListener('pageshow', restore);
+      window.removeEventListener('storage', restore);
       active = false;
     };
   }, []);
@@ -184,6 +195,7 @@ export function AuthProvider({ children }) {
     sessionStorage.removeItem('dravya_otp_resend_at');
     sessionStorage.removeItem('dravya_otp_expires_at');
     applyUser(null);
+    notifyTabs();
   };
 
   const updateLanguagePreference = async (nextLang) => {

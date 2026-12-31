@@ -134,10 +134,9 @@ def extract_structured_conditions(pages: list[dict[str, Any]]) -> list[dict[str,
                     }
                     break
 
-    # Derive currency and salary_frequency from salary text or full document text
-    full_text = "\n".join(p.get("text") or "" for p in pages)
+    # Other clauses (especially fees) cannot establish salary units.
     salary_entry = results.get("salary")
-    salary_search_space = (salary_entry["extracted_value"] if salary_entry else "") + "\n" + full_text
+    salary_search_space = salary_entry["extracted_value"] if salary_entry else ""
 
     cur_match = CURRENCY_REGEX.search(salary_search_space)
     if cur_match:
@@ -253,7 +252,7 @@ class DocumentService:
     @staticmethod
     def get_owned_document(db: Session, document_id: int, user: User) -> Document:
         doc = db.get(Document, document_id)
-        if not doc or (doc.user_id != user.id and user.role != "admin"):
+        if not doc or doc.user_id != user.id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
         return doc
 
@@ -270,7 +269,9 @@ class DocumentService:
             action="document.deleted",
             description=f"Deleted document: {orig_name}",
         )
-        db.commit()
+        from app.services.comparison_service import ComparisonService
+        db.flush()
+        ComparisonService.recalculate_case_comparisons(db, db.get(VerificationCase, case_id))
         if file_path.exists():
             try:
                 file_path.unlink()
@@ -319,7 +320,7 @@ def run_document_processing_job(document_id: int) -> None:
             action="document.extracted",
             description=f"Completed extraction for {doc.original_filename}; ready for worker review.",
         )
-        db.commit()
+        db.flush()
 
         # Recalculate comparisons automatically after new extraction
         from app.services.comparison_service import ComparisonService
@@ -327,12 +328,13 @@ def run_document_processing_job(document_id: int) -> None:
         case = db.get(VerificationCase, doc.case_id)
         if case:
             ComparisonService.recalculate_case_comparisons(db, case)
-    except Exception as exc:
+    except Exception:
+        db.rollback()
         doc = db.get(Document, document_id)
         if doc:
             doc.processing_status = "failed"
             doc.extraction_status = "failed"
-            doc.extraction_error = str(exc)
+            doc.extraction_error = "Document processing failed. Review the file and retry."
             db.commit()
     finally:
         db.close()

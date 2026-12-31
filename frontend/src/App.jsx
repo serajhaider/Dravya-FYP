@@ -1,4 +1,5 @@
 import React from 'react';
+import { CaseAccess } from './components/CaseAccess';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider } from './context/I18nContext';
@@ -72,7 +73,7 @@ function RequireAuth({ children, adminOnly = false }) {
     return <Navigate to="/verify-otp" state={{ email: user.email }} replace />;
   }
   if (adminOnly && user.role !== 'admin') return <Navigate to="/dashboard" replace />;
-  return children;
+  return <React.Fragment key={user.id}>{children}</React.Fragment>;
 }
 
 export default function App() {
@@ -115,16 +116,18 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/cases" element={<CasesListPage />} />
               <Route path="/cases/create" element={<CreateCasePage />} />
-              <Route path="/cases/:caseId" element={<CaseOverviewPage />} />
-              <Route path="/cases/:caseId/documents" element={<CaseDocumentsPage />} />
-              <Route path="/cases/:caseId/extraction" element={<CaseExtractionPage />} />
-              <Route path="/cases/:caseId/comparison" element={<CaseComparisonPage />} />
-              <Route path="/cases/:caseId/findings" element={<CaseFindingsPage />} />
-              <Route path="/cases/:caseId/findings/:findingId" element={<FindingDetailPage />} />
-              <Route path="/cases/:caseId/references" element={<CaseReferencesPage />} />
-              <Route path="/cases/:caseId/payments" element={<CasePaymentsPage />} />
-              <Route path="/cases/:caseId/checklist" element={<CaseChecklistPage />} />
-              <Route path="/cases/:caseId/report" element={<CaseReportPage />} />
+              <Route element={<CaseAccess />}>
+                <Route path="/cases/:caseId" element={<CaseOverviewPage />} />
+                <Route path="/cases/:caseId/documents" element={<CaseDocumentsPage />} />
+                <Route path="/cases/:caseId/extraction" element={<CaseExtractionPage />} />
+                <Route path="/cases/:caseId/comparison" element={<CaseComparisonPage />} />
+                <Route path="/cases/:caseId/findings" element={<CaseFindingsPage />} />
+                <Route path="/cases/:caseId/findings/:findingId" element={<FindingDetailPage />} />
+                <Route path="/cases/:caseId/references" element={<CaseReferencesPage />} />
+                <Route path="/cases/:caseId/payments" element={<CasePaymentsPage />} />
+                <Route path="/cases/:caseId/checklist" element={<CaseChecklistPage />} />
+                <Route path="/cases/:caseId/report" element={<CaseReportPage />} />
+              </Route>
               <Route path="/documents" element={<MyDocumentsPage />} />
               <Route path="/payments" element={<CaseQuickPickerPage title="Recruitment Payments" section="payments" />} />
               <Route path="/checklists" element={<CaseQuickPickerPage title="My Checklists" section="checklist" />} />

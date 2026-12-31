@@ -8,7 +8,8 @@ import { useI18n } from '../context/I18nContext';
 
 export function CaseComparisonPage() {
   const { caseId } = useParams();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const ne = lang === 'ne';
   const [filter, setFilter] = useState('all');
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -35,20 +36,20 @@ export function CaseComparisonPage() {
 
   const counts = data?.counts || { total: 0, matches: 0, differences: 0, missing: 0, needs_review: 0 };
   const filterTabs = [
-    { key: 'all', label: `All (${counts.total})` },
-    { key: 'matches', label: `Matches (${counts.matches})` },
-    { key: 'differences', label: `Differences (${counts.differences})` },
-    { key: 'missing', label: `Missing Information (${counts.missing})` },
-    { key: 'needs_review', label: `Needs Review (${counts.needs_review})` },
+    { key: 'all', label: `${ne ? 'सबै' : 'All'} (${counts.total})` },
+    { key: 'matches', label: `${ne ? 'मिलेका' : 'Matches'} (${counts.matches})` },
+    { key: 'differences', label: `${ne ? 'फरक' : 'Differences'} (${counts.differences})` },
+    { key: 'missing', label: `${ne ? 'अपुग विवरण' : 'Missing Information'} (${counts.missing})` },
+    { key: 'needs_review', label: `${ne ? 'समीक्षा आवश्यक' : 'Needs Review'} (${counts.needs_review})` },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#10263A]">Document Comparison</h1>
+          <h1 className="text-2xl font-bold text-[#10263A]">{ne ? 'कागजात तुलना' : 'Document Comparison'}</h1>
           <p className="text-sm text-[#64748B]">
-            Deterministic side-by-side comparison across Offer Letter, Employment Contract, and linked DOFE reference.
+            {ne ? 'अफर, करार र उपलब्ध DOFE प्रमाण तुलना गर्नुहोस्।' : 'Compare the offer and contract. A match covers only the sources that state the term.'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -59,13 +60,13 @@ export function CaseComparisonPage() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#E1E8ED] bg-white text-sm font-semibold text-[#10263A] hover:bg-[#F7F9FB]"
           >
             <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
-            <span>Recalculate</span>
+            <span>{ne ? 'फेरि तुलना' : 'Recalculate'}</span>
           </button>
           <Link
             to={`/cases/${caseId}/findings`}
             className="px-4 py-2 rounded-xl bg-[#087F83] text-white text-sm font-semibold"
           >
-            View Findings →
+            {ne ? 'निष्कर्षहरू' : 'View Findings'} →
           </Link>
         </div>
       </div>
@@ -97,14 +98,14 @@ export function CaseComparisonPage() {
         <>
           {/* Desktop Comparison Table */}
           <div className="hidden md:block bg-white rounded-2xl border border-[#E1E8ED] shadow-sm overflow-hidden">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[820px] table-fixed text-left border-collapse">
               <thead>
                 <tr className="bg-[#F7F9FB] border-b border-[#E1E8ED] text-xs font-semibold uppercase text-[#64748B]">
-                  <th className="py-3.5 px-4">Employment Condition</th>
-                  <th className="py-3.5 px-4">Offer Letter</th>
-                  <th className="py-3.5 px-4">Contract</th>
-                  {data.dofe_reference && <th className="py-3.5 px-4">DOFE Reference</th>}
-                  <th className="py-3.5 px-4">Result</th>
+                  <th className="py-3.5 px-4 w-[17%]">{ne ? 'रोजगार सर्त' : 'Condition'}</th>
+                  <th className="py-3.5 px-4">{ne ? 'अफर पत्र' : 'Offer Letter'}</th>
+                  <th className="py-3.5 px-4">{ne ? 'करार' : 'Contract'}</th>
+                  {data.dofe_reference && <th className="py-3.5 px-4">{ne ? 'DOFE सन्दर्भ' : 'DOFE Reference'}</th>}
+                  <th className="py-3.5 px-4 w-[31%]">{ne ? 'नतिजा' : 'Result'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E1E8ED] text-sm">
@@ -124,10 +125,10 @@ export function CaseComparisonPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-[#182532]">
-                      {row.offer_value || <span className="text-[#64748B] italic">Missing</span>}
+                      {row.offer_value || <span className="text-[#64748B] italic">{ne ? 'उल्लेख छैन' : 'Missing'}</span>}
                     </td>
                     <td className="py-3.5 px-4 text-[#182532]">
-                      {row.contract_value || <span className="text-[#64748B] italic">Missing</span>}
+                      {row.contract_value || <span className="text-[#64748B] italic">{ne ? 'उल्लेख छैन' : 'Missing'}</span>}
                     </td>
                     {data.dofe_reference && (
                       <td className="py-3.5 px-4 text-[#086467]">
@@ -136,6 +137,7 @@ export function CaseComparisonPage() {
                     )}
                     <td className="py-3.5 px-4">
                       <StatusBadge status={row.outcome} />
+                      <TermEvidence row={row} />
                     </td>
                   </tr>
                 ))}
@@ -153,19 +155,20 @@ export function CaseComparisonPage() {
                   </div>
                   <StatusBadge status={row.outcome} />
                 </div>
+                <TermEvidence row={row} />
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="p-2.5 rounded-lg bg-[#F7F9FB]">
-                    <div className="text-[#64748B]">Offer Letter</div>
+                    <div className="text-[#64748B]">{ne ? 'अफर पत्र' : 'Offer Letter'}</div>
                     <div className="font-medium text-[#182532] mt-0.5">{row.offer_value || 'Missing'}</div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-[#F7F9FB]">
-                    <div className="text-[#64748B]">Contract</div>
+                    <div className="text-[#64748B]">{ne ? 'करार' : 'Contract'}</div>
                     <div className="font-medium text-[#182532] mt-0.5">{row.contract_value || 'Missing'}</div>
                   </div>
                 </div>
                 {data.dofe_reference && (
                   <div className="p-2.5 rounded-lg bg-[#EAF7F4] text-xs">
-                    <div className="text-[#086467]">DOFE Reference</div>
+                    <div className="text-[#086467]">{ne ? 'DOFE सन्दर्भ' : 'DOFE Reference'}</div>
                     <div className="font-medium text-[#10263A] mt-0.5">{row.reference_value || '—'}</div>
                   </div>
                 )}
@@ -176,4 +179,23 @@ export function CaseComparisonPage() {
       )}
     </div>
   );
+}
+
+function TermEvidence({ row }) {
+  const { lang } = useI18n();
+  const ne = lang === 'ne';
+  const { evidence, pairs, reason } = row.calculation_details || {};
+  if (!evidence) return null;
+  return <div className="mt-1 space-y-1 text-xs leading-relaxed text-slate-600">
+    {row.calculation_details.prior_review?.notes && row.outcome === 'match' && <p>{ne ? 'अघिल्लो टिप्पणी' : 'Previous review note'} · {row.calculation_details.prior_review.notes}</p>}
+    {reason && <p>{reason}</p>}
+    <details>
+      <summary className="cursor-pointer font-semibold text-teal">{ne ? 'प्रमाण हेर्नुहोस्' : 'View evidence'}</summary>
+      {Object.entries(pairs || {}).map(([pair, result]) => <p key={pair}>{pair} · {result.replaceAll('_', ' ')}</p>)}
+      {[evidence.offer_document, evidence.contract_document].map(doc => doc && <p key={doc.document_id} className="mt-2">
+        {doc.filename} · {doc.source_location || '—'} · {ne ? 'मूल' : 'Original'} {doc.extracted_value ?? '—'} · {ne ? 'समीक्षा' : 'Reviewed'} {doc.reviewed_value ?? '—'}
+      </p>)}
+      {evidence.dofe_reference && <p>DOFE #{evidence.dofe_reference.lot_no} · {evidence.dofe_reference.skill_name} · {evidence.dofe_reference.ad_id} · {evidence.dofe_reference.retrieved_at}</p>}
+    </details>
+  </div>;
 }

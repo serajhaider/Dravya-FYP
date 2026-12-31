@@ -1,3 +1,4 @@
+from decimal import Decimal
 from datetime import datetime
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field
@@ -126,8 +127,9 @@ class FindingReviewRequest(BaseModel):
 
 
 class PaymentCreateRequest(BaseModel):
-    amount: float = Field(..., gt=0)
-    currency: str = Field("NPR", min_length=2, max_length=12)
+    request_id: Optional[str] = Field(None, min_length=12, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    amount: Decimal = Field(..., ge=0, max_digits=14, decimal_places=2, allow_inf_nan=False)
+    currency: str = Field("NPR", pattern=r"^[A-Za-z]{2,12}$")
     payment_date: str = Field(..., min_length=4, max_length=30)
     category: str = Field("other", max_length=60)
     description: Optional[str] = None
@@ -135,8 +137,8 @@ class PaymentCreateRequest(BaseModel):
 
 
 class PaymentUpdateRequest(BaseModel):
-    amount: Optional[float] = Field(None, gt=0)
-    currency: Optional[str] = Field(None, min_length=2, max_length=12)
+    amount: Optional[Decimal] = Field(None, ge=0, max_digits=14, decimal_places=2, allow_inf_nan=False)
+    currency: Optional[str] = Field(None, pattern=r"^[A-Za-z]{2,12}$")
     payment_date: Optional[str] = Field(None, min_length=4, max_length=30)
     category: Optional[str] = Field(None, max_length=60)
     description: Optional[str] = None

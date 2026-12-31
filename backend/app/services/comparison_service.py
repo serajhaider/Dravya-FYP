@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.case import VerificationCase
 from app.models.comparison import Comparison, Finding
 from app.models.document import Document, ExtractedCondition
+from app.services.amounts import amount_terms, currency_code
 from app.services.case_service import VerificationCaseService
 
 COMPARISON_FIELDS = [
@@ -30,6 +31,7 @@ DOFE_FIELD_MAP = {
     "employer": "company_name",
     "destination_country": "country_name",
     "salary": "salary_text",
+    "salary_frequency": "salary_frequency",
     "currency": "currency",
     "working_hours": "working_hours",
     "overtime": "overtime",
@@ -50,19 +52,6 @@ def _effective_condition_value(cond: Optional[ExtractedCondition]) -> Optional[s
     return cleaned if cleaned else None
 
 
-def _parse_numeric_amount(raw: Optional[str]) -> Optional[float]:
-    if not raw:
-        return None
-    cleaned = raw.replace(",", "")
-    m = re.search(r"(\d+(?:\.\d+)?)", cleaned)
-    if not m:
-        return None
-    try:
-        return float(m.group(1))
-    except ValueError:
-        return None
-
-
 def _normalize_text(val: str) -> str:
     return re.sub(r"\s+", " ", val.strip().lower())
 
@@ -81,6 +70,7 @@ def _build_evidence_payload(
             {
                 "document_id": offer_doc.id,
                 "filename": offer_doc.original_filename,
+                "review_status": offer_cond.review_status if offer_cond else None,
                 "source_page": offer_cond.source_page if offer_cond else None,
                 "source_location": offer_cond.source_location if offer_cond else None,
                 "extracted_value": offer_cond.extracted_value if offer_cond else None,
@@ -93,6 +83,7 @@ def _build_evidence_payload(
             {
                 "document_id": contract_doc.id,
                 "filename": contract_doc.original_filename,
+                "review_status": contract_cond.review_status if contract_cond else None,
                 "source_page": contract_cond.source_page if contract_cond else None,
                 "source_location": contract_cond.source_location if contract_cond else None,
                 "extracted_value": contract_cond.extracted_value if contract_cond else None,
@@ -105,6 +96,8 @@ def _build_evidence_payload(
             {
                 "lot_no": case.dofe_lot_no,
                 "job_key": case.selected_reference_job_key,
+                **{k: case.selected_reference_snapshot.get(k) for k in
+                   ("ad_id", "master_lot_id", "skill_id", "agency_id", "company_name", "skill_name", "recruitment_agency")},
                 "source_url": case.selected_reference_snapshot.get("source_url"),
                 "retrieved_at": case.selected_reference_snapshot.get("retrieved_at"),
             }
@@ -114,166 +107,74 @@ def _build_evidence_payload(
     }
 
 
-def _evaluate_field(
-    field_name: str,
-    offer_val: Optional[str],
-    contract_val: Optional[str],
-    offer_currency: Optional[str],
-    contract_currency: Optional[str],
-    offer_freq: Optional[str],
-    contract_freq: Optional[str],
-    reference_val: Optional[str],
-) -> tuple[str, dict[str, Any], Optional[tuple[str, str, str]]]:
-    """
-    Deterministic evaluation returning:
-    (outcome, calculation_details, optional (finding_type, title, description))
-    """
-    if offer_val is None and contract_val is None:
-        return (
-            "missing_from_both",
-            {"reason": "Neither the offer letter nor the employment contract states this condition."},
-            (
-                "missing_information",
-                f"{field_name.replace('_', ' ').title()} Missing From Both Documents",
-                "This condition was not found in either your offer letter or your employment contract. Ask for written clarification before signing or paying fees.",
-            ),
-        )
+def _evaluate_field(field_name, offer_val, contract_val, offer_currency, contract_currency,
+                    offer_freq, contract_freq, reference_val, reference=None):
+    title = field_name.replace("_", " ").title()
+    linked = bool(reference) or reference_val is not None
+    ref = reference or {}
+    values = {"Offer": offer_val, "Contract": contract_val, "DOFE": reference_val}
+    currencies = {"Offer": offer_currency, "Contract": contract_currency, "DOFE": ref.get("currency")}
+    periods = {"Offer": offer_freq, "Contract": contract_freq, "DOFE": ref.get("salary_frequency")}
+    details = {"pairs": {}}
+    messages = []
 
-    if offer_val is None and contract_val is not None:
-        return (
-            "missing_from_offer",
-            {"reason": "Present in contract but missing from offer letter."},
-            (
-                "missing_from_offer",
-                f"{field_name.replace('_', ' ').title()} Missing From Offer Letter",
-                f"The contract states '{contract_val}', but this condition was not found in the offer letter.",
-            ),
-        )
+    def compare(left, right):
+        a, b = values[left], values[right]
+        pair = f"{left} / {right}"
+        if a is None or b is None:
+            return "unavailable"
+        if field_name in ("salary", "recruitment_charges"):
+            def parse(name):
+                if field_name == "salary":
+                    return amount_terms(values[name], currencies[name], periods[name], salary=True)
+                return amount_terms(values[name])
+            x, y = parse(left), parse(right)
+            if not x or not y or x[1:] != y[1:]:
+                messages.append(f"{pair}: unclear amount, currency or period. Confirm units before comparing.")
+                return "needs_review"
+            diff = x[0] - y[0]
+            if left == "Offer" and right == "Contract":
+                details.update(difference=float(abs(diff)), signed_difference=float(diff),
+                               currency=x[1], frequency=x[2])
+            if not diff:
+                return "match"
+            direction = "lower" if diff > 0 else "higher"
+            period = " " + x[2] if x[2] else ""
+            messages.append(f"{right} is {x[1]} {abs(diff):f}{period} {direction} than {left}.")
+            if right == "Contract":
+                details["direction"] = direction + " in contract"
+        else:
+            normalize = currency_code if field_name == "currency" else _normalize_text
+            if normalize(a) == normalize(b):
+                return "match"
+            messages.append(f"{pair}: different values.")
+        return "difference"
 
-    if offer_val is not None and contract_val is None:
-        return (
-            "missing_from_contract",
-            {"reason": "Present in offer letter but missing from contract."},
-            (
-                "missing_from_contract",
-                f"{field_name.replace('_', ' ').title()} Missing From Contract",
-                f"The offer letter states '{offer_val}', but this condition was not found in the employment contract.",
-            ),
-        )
-
-    assert offer_val is not None and contract_val is not None
-
-    # Special deterministic handling for salary comparison
-    if field_name == "salary":
-        offer_num = _parse_numeric_amount(offer_val)
-        contract_num = _parse_numeric_amount(contract_val)
-
-        cur_mismatch = (
-            offer_currency
-            and contract_currency
-            and _normalize_text(offer_currency) != _normalize_text(contract_currency)
-        )
-        freq_mismatch = (
-            offer_freq
-            and contract_freq
-            and _normalize_text(offer_freq) != _normalize_text(contract_freq)
-        )
-
-        if cur_mismatch or freq_mismatch:
-            return (
-                "needs_review",
-                {
-                    "offer_numeric": offer_num,
-                    "contract_numeric": contract_num,
-                    "offer_currency": offer_currency,
-                    "contract_currency": contract_currency,
-                    "offer_frequency": offer_freq,
-                    "contract_frequency": contract_freq,
-                    "reason": "Currencies or payment frequencies differ; do not compare numbers directly without confirmation.",
-                },
-                (
-                    "needs_review",
-                    "Salary Requires Currency or Period Review",
-                    "Your offer letter and contract list salaries with different currencies or payment periods. Review both original documents to confirm the exact monthly amount.",
-                ),
-            )
-
-        if offer_num is not None and contract_num is not None:
-            diff = round(offer_num - contract_num, 2)
-            cur_label = offer_currency or contract_currency or ""
-            freq_label = offer_freq or contract_freq or ""
-            suffix = f" {cur_label}".rstrip() + (f"/{freq_label}" if freq_label else "")
-            if abs(diff) < 0.01:
-                if reference_val:
-                    ref_num = _parse_numeric_amount(reference_val)
-                    if ref_num is not None and abs(contract_num - ref_num) >= 0.01:
-                        return (
-                            "needs_review",
-                            {
-                                "offer_numeric": offer_num,
-                                "contract_numeric": contract_num,
-                                "reference_numeric": ref_num,
-                                "currency": cur_label,
-                                "note": "Documents agree with each other, but differ from linked DOFE reference.",
-                            },
-                            (
-                                "reference_mismatch",
-                                "Salary Matches Between Documents But Differs From DOFE Reference",
-                                f"Both documents state {contract_num:g}{suffix}, while the linked DOFE reference lists '{reference_val}'. Verify which figure applies to your exact role.",
-                            ),
-                        )
-                return (
-                    "match",
-                    {"offer_numeric": offer_num, "contract_numeric": contract_num, "difference": 0},
-                    None,
-                )
-
-            abs_diff = abs(diff)
-            direction = "higher in offer" if diff > 0 else "higher in contract"
-            return (
-                "difference",
-                {
-                    "offer_numeric": offer_num,
-                    "contract_numeric": contract_num,
-                    "difference": abs_diff,
-                    "signed_difference": diff,
-                    "direction": direction,
-                    "currency": cur_label,
-                    "frequency": freq_label,
-                },
-                (
-                    "salary_difference",
-                    "Salary Difference",
-                    f"The documents contain different salary amounts (Offer: {offer_val}, Contract: {contract_val}, Difference: {abs_diff:g}{suffix}). Review the original values and confirm the agreed salary before proceeding.",
-                ),
-            )
-
-        return (
-            "insufficient_information",
-            {"reason": "Could not parse numeric salary values from one or both documents."},
-            (
-                "insufficient_information",
-                "Salary Values Need Manual Clarification",
-                f"Offer states '{offer_val}' and contract states '{contract_val}', which could not be compared numerically.",
-            ),
-        )
-
-    # Standard deterministic text comparison
-    if _normalize_text(offer_val) == _normalize_text(contract_val):
-        return ("match", {"normalized": _normalize_text(offer_val)}, None)
-
-    return (
-        "difference",
-        {
-            "offer_normalized": _normalize_text(offer_val),
-            "contract_normalized": _normalize_text(contract_val),
-        },
-        (
-            "condition_difference",
-            f"{field_name.replace('_', ' ').title()} Difference",
-            f"Your offer letter states '{offer_val}', whereas your contract states '{contract_val}'. Review both original clauses carefully.",
-        ),
-    )
+    pairs = details["pairs"]
+    pairs["Offer / Contract"] = compare("Offer", "Contract")
+    if linked:
+        for name in ("Offer", "Contract"):
+            pairs[name + " / DOFE"] = compare(name, "DOFE")
+        if reference_val is None:
+            messages.append("DOFE evidence unavailable for this term.")
+    if offer_val is None or contract_val is None:
+        missing = "both" if offer_val is contract_val else "offer" if offer_val is None else "contract"
+        outcome = "missing_from_" + missing
+        messages.insert(0, "Term missing from " + ("both documents." if missing == "both" else missing + "."))
+        if field_name == "accommodation":
+            messages.append("A missing clause does not establish that housing is denied. Ask for written confirmation.")
+    elif "difference" in pairs.values():
+        outcome = "difference"
+    elif "needs_review" in pairs.values():
+        outcome = "needs_review"
+    else:
+        outcome = "match"
+    details["reason"] = " ".join(messages)
+    if outcome == "match":
+        return outcome, details, None
+    kind = ("salary_difference" if field_name == "salary" else "condition_difference") if outcome == "difference" else outcome
+    quoted = " ".join(f"{key}: {value}." for key, value in values.items() if value is not None)
+    return outcome, details, (kind, title + " · " + outcome.replace("_", " ").title(), quoted + " " + details["reason"])
 
 
 class ComparisonService:
@@ -284,11 +185,15 @@ class ComparisonService:
 
     @classmethod
     def recalculate_case_comparisons(cls, db: Session, case: VerificationCase) -> list[Comparison]:
+        # Serialise concurrent OCR jobs and reference changes before replacing rows.
+        db.flush()
+        db.query(VerificationCase).filter_by(id=case.id).with_for_update().one()
+        db.expire(case, ["findings", "comparisons", "selected_reference_snapshot", "selected_reference_job_key", "dofe_lot_no"])
         # Pick the latest offer_letter and latest contract for this case
         docs = (
             db.query(Document)
             .filter(Document.case_id == case.id)
-            .order_by(Document.created_at.desc())
+            .order_by(Document.created_at.desc(), Document.id.desc())
             .all()
         )
         offer_doc = next((d for d in docs if d.document_type == "offer_letter"), None)
@@ -310,11 +215,16 @@ class ComparisonService:
         contract_freq = _effective_condition_value(contract_map.get("salary_frequency"))
         ref_snapshot = case.selected_reference_snapshot or {}
 
+        history = {x.compared_field: (x.calculation_details or {}).get("prior_review")
+                   for x in case.comparisons}
         # Preserve prior finding review notes/statuses by compared_field if recalculating
-        prior_notes: dict[str, tuple[str, Optional[str]]] = {}
         for old_f in case.findings:
             if old_f.comparison:
-                prior_notes[old_f.comparison.compared_field] = (old_f.review_status, old_f.user_notes)
+                old = old_f.comparison
+                previous = (old_f.evidence_json or {}).get("dofe_reference") or {}
+                history[old.compared_field] = dict(status=old_f.review_status, notes=old_f.user_notes,
+                    reviewed_at=old_f.reviewed_at.isoformat() if old_f.reviewed_at else None,
+                    values=[old.offer_value, old.contract_value, old.reference_value, previous.get("job_key")])
 
         db.query(Finding).filter(Finding.case_id == case.id).delete()
         db.query(Comparison).filter(Comparison.case_id == case.id).delete()
@@ -328,7 +238,7 @@ class ComparisonService:
             contract_val = _effective_condition_value(contract_cond)
 
             dofe_key = DOFE_FIELD_MAP.get(field_name)
-            ref_val = str(ref_snapshot.get(dofe_key)).strip() if dofe_key and ref_snapshot.get(dofe_key) else None
+            ref_val = str(ref_snapshot.get(dofe_key)).strip() if dofe_key and ref_snapshot.get(dofe_key) is not None else None
 
             outcome, details, finding_tuple = _evaluate_field(
                 field_name=field_name,
@@ -338,8 +248,17 @@ class ComparisonService:
                 contract_currency=contract_currency,
                 offer_freq=offer_freq,
                 contract_freq=contract_freq,
-                reference_val=ref_val,
+                reference_val=ref_val or None, reference=ref_snapshot,
             )
+            evidence = _build_evidence_payload(field_name, offer_cond, offer_doc, contract_cond, contract_doc, case)
+            details["evidence"] = evidence
+            previous = history.get(field_name)
+            prev_status, prev_note = "pending", None
+            if previous:
+                details["prior_review"] = previous
+                prev_note = previous["notes"]
+                if previous["values"] == [offer_val, contract_val, ref_val, case.selected_reference_job_key]:
+                    prev_status = previous["status"]
 
             comp = Comparison(
                 case_id=case.id,
@@ -357,10 +276,6 @@ class ComparisonService:
 
             if finding_tuple:
                 ftype, title, desc = finding_tuple
-                prev_status, prev_note = prior_notes.get(field_name, ("pending", None))
-                evidence = _build_evidence_payload(
-                    field_name, offer_cond, offer_doc, contract_cond, contract_doc, case
-                )
                 db.add(
                     Finding(
                         comparison_id=comp.id,
@@ -370,6 +285,8 @@ class ComparisonService:
                         description=desc,
                         evidence_json=evidence,
                         review_status=prev_status,
+                        reviewed_at=(datetime.fromisoformat(previous["reviewed_at"])
+                                     if prev_status != "pending" and previous.get("reviewed_at") else None),
                         user_notes=prev_note,
                     )
                 )

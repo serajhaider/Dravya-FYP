@@ -1,3 +1,4 @@
+import { FeeReview } from '../components/FeeReview';
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, Plus, Receipt, Trash2, Upload } from 'lucide-react';
@@ -5,18 +6,27 @@ import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
 import { CaseSubNav } from '../components/CaseSubNav';
 import { useI18n } from '../context/I18nContext';
 
+function paymentRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function CasePaymentsPage() {
   const { caseId } = useParams();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const ne = lang === 'ne';
   const [summary, setSummary] = useState(null);
-  const [form, setForm] = useState({
+  const [saving, setSaving] = useState(false);
+  // Retain only a random retry token across a reload after a lost response.
+  const pendingKey = 'dravya_payment_request_' + caseId;
+  const [form, setForm] = useState(() => ({
+    request_id: sessionStorage.getItem(pendingKey) || paymentRequestId(),
     amount: '',
     currency: 'NPR',
     payment_date: new Date().toISOString().slice(0, 10),
     category: 'recruitment_service_charge',
     recipient: '',
     description: '',
-  });
+  }));
   const [error, setError] = useState('');
 
   const load = async () => {
@@ -30,17 +40,26 @@ export function CasePaymentsPage() {
 
   const handleAdd = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
+      sessionStorage.setItem(pendingKey, form.request_id);
       await apiRequest(`/cases/${caseId}/payments`, {
         method: 'POST',
-        body: JSON.stringify({ ...form, amount: Number(form.amount) }),
+        body: JSON.stringify(form),
       });
-      setForm({ ...form, amount: '', recipient: '', description: '' });
+      sessionStorage.removeItem(pendingKey);
+      setForm({ ...form, request_id: paymentRequestId(), amount: '', recipient: '', description: '' });
       load();
     } catch (err) {
+      if (err.status === 409) {
+        sessionStorage.removeItem(pendingKey);
+        setForm(current => ({ ...current, request_id: paymentRequestId() }));
+        await load();
+      }
       setError(err.message);
-    }
+    } finally { setSaving(false); }
   };
 
   const handleDelete = async (paymentId) => {
@@ -65,11 +84,11 @@ export function CasePaymentsPage() {
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">
-            <div className="text-xs text-[#64748B]">Payments Recorded</div>
+            <div className="text-xs text-[#64748B]">{ne ? 'भुक्तानी संख्या' : 'Payments Recorded'}</div>
             <div className="text-2xl font-bold text-[#10263A] mt-1">{summary.count}</div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">
-            <div className="text-xs text-[#64748B]">Totals (By Currency)</div>
+            <div className="text-xs text-[#64748B]">{ne ? 'मुद्रा अनुसार कुल' : 'Totals (By Currency)'}</div>
             <div className="text-sm font-bold text-[#087F83] mt-1.5 space-y-0.5">
               {Object.keys(summary.totals_by_currency).length === 0
                 ? 'None'
@@ -81,16 +100,17 @@ export function CasePaymentsPage() {
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">
-            <div className="text-xs text-[#64748B]">With Receipt</div>
+            <div className="text-xs text-[#64748B]">{ne ? 'रसिद सहित' : 'With Receipt'}</div>
             <div className="text-2xl font-bold text-[#23836B] mt-1">{summary.with_receipt}</div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">
-            <div className="text-xs text-[#64748B]">Without Receipt</div>
+            <div className="text-xs text-[#64748B]">{ne ? 'रसिद बिना' : 'Without Receipt'}</div>
             <div className="text-2xl font-bold text-[#B76A18] mt-1">{summary.without_receipt}</div>
           </div>
         </div>
       )}
 
+      <FeeReview risks={summary?.risks} />
       {summary?.dofe_reference_charge_note && (
         <div className="p-4 rounded-xl bg-[#EAF7F4] border border-[#087F83]/25 text-xs text-[#086467]">
           {summary.dofe_reference_charge_note}
@@ -98,7 +118,7 @@ export function CasePaymentsPage() {
       )}
 
       <form onSubmit={handleAdd} className="bg-white rounded-2xl border border-[#E1E8ED] p-6 space-y-4 shadow-sm">
-        <h2 className="text-lg font-bold text-[#10263A]">Record New Payment</h2>
+        <h2 className="text-lg font-bold text-[#10263A]">{ne ? 'नयाँ भुक्तानी राख्नुहोस्' : 'Record New Payment'}</h2>
         {error && <div className="p-3 rounded-lg bg-[#FEF2F2] text-[#C44848] text-sm">{error}</div>}
         <div className="grid sm:grid-cols-3 gap-4">
           <div>
@@ -106,7 +126,7 @@ export function CasePaymentsPage() {
             <input
               type="number"
               step="0.01"
-              min="0.01"
+              min="0"
               required
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
@@ -124,6 +144,7 @@ export function CasePaymentsPage() {
               <option value="USD">USD</option>
               <option value="AED">AED</option>
               <option value="QAR">QAR</option>
+              <option value="KWD">KWD</option>
               <option value="SAR">SAR</option>
               <option value="MYR">MYR</option>
             </select>
@@ -171,10 +192,10 @@ export function CasePaymentsPage() {
           </div>
         </div>
         <button
-          type="submit"
+          type="submit" disabled={saving}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white text-sm font-semibold"
         >
-          <Plus className="w-4 h-4" /> Add Payment
+          <Plus className="w-4 h-4" /> {ne ? 'भुक्तानी थप्नुहोस्' : 'Add Payment'}
         </button>
       </form>
 

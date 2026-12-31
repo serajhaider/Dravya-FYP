@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, FileText, PlusCircle, RotateCcw, Save, Search } from 'lucide-react';
 import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
 import { useDofeRefresh } from '../features/dofe/useDofeRefresh';
@@ -373,8 +373,9 @@ export function CaseOverviewPage() {
   const [form, setForm] = useState(null);
   const [msg, setMsg] = useState('');
 
-  const load = async () => {
-    const res = await apiRequest(`/cases/${caseId}`);
+  const { caseData, fail } = useOutletContext();
+  const load = async (snapshot) => {
+    const res = snapshot || await apiRequest(`/cases/${caseId}`);
     setData(res);
     setForm({
       title: res.title || '',
@@ -389,8 +390,8 @@ export function CaseOverviewPage() {
   };
 
   useEffect(() => {
-    load();
-  }, [caseId]);
+    load(caseData);
+  }, [caseData]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -398,7 +399,7 @@ export function CaseOverviewPage() {
     try {
       await apiRequest(`/cases/${caseId}`, { method: 'PATCH', body: JSON.stringify(form) });
       setMsg(lang === 'ne' ? 'केसको विवरण अद्यावधिक भयो।' : 'Case details updated.');
-      load();
+      load().catch(fail);
     } catch (err) {
       setMsg(lang === 'ne' ? 'केस अद्यावधिक भएन। लट र पदको म्याद जाँच्नुहोस्।' : err.message);
     }
@@ -407,7 +408,7 @@ export function CaseOverviewPage() {
   const handleArchiveToggle = async () => {
     const endpoint = data.status === 'archived' ? 'reopen' : 'archive';
     await apiRequest(`/cases/${caseId}/${endpoint}`, { method: 'POST' });
-    load();
+    load().catch(fail);
   };
 
   if (!data || !form) return <div className="text-[#64748B]">Loading case...</div>;

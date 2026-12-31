@@ -1,0 +1,785 @@
+{
+  "observed_at": "2026-12-31T19:02:22.801847+05:45",
+  "database": "fyp_review",
+  "filters": {
+    "interviews": {
+      "postgres": [
+        41,
+        123
+      ],
+      "api": [
+        41,
+        123
+      ],
+      "ai": "Upcoming interviews · 41 matching lots. An interview schedule does not confirm that applications are open."
+    },
+    "interviews_recent": {
+      "postgres": [
+        0,
+        0
+      ],
+      "api": [
+        0,
+        0
+      ],
+      "ai": "Upcoming interviews for lots first seen in the last seven days · 0 matching lots. An interview schedule does not confirm that applications are open."
+    },
+    "interviews_added_today": {
+      "postgres": [
+        0,
+        0
+      ],
+      "api": [
+        0,
+        0
+      ],
+      "ai": "Upcoming interviews for lots first seen today · 0 matching lots. An interview schedule does not confirm that applications are open."
+    },
+    "interviews_today": {
+      "postgres": [
+        0,
+        0
+      ],
+      "api": [
+        0,
+        0
+      ],
+      "ai": "Remaining interviews today · 0 matching lots. An interview schedule does not confirm that applications are open."
+    },
+    "interviews_tomorrow": {
+      "postgres": [
+        9,
+        11
+      ],
+      "api": [
+        9,
+        11
+      ],
+      "ai": "Interviews tomorrow · 9 matching lots. An interview schedule does not confirm that applications are open."
+    }
+  },
+  "evidence": {
+    "Compare salary and accommodation": {
+      "id": 108,
+      "role": "assistant",
+      "content": "Salary\nOffer p.1 · AED 1200 per month\nContract p.1 · AED 1000 per month\nContract is AED 200 monthly lower than Offer.\nAccommodation\nOffer p.1 · Provided by employer\nContract · Missing\nTerm missing from contract. A missing clause does not establish that housing is denied. Ask for written confirmation.",
+      "citations": [
+        {
+          "id": 1,
+          "page": 1,
+          "type": "document",
+          "label": "Offer p.1"
+        },
+        {
+          "id": 2,
+          "page": 1,
+          "type": "document",
+          "label": "Contract p.1"
+        },
+        {
+          "id": 1,
+          "page": 1,
+          "type": "document",
+          "label": "Offer p.1"
+        },
+        {
+          "id": 2,
+          "page": null,
+          "type": "document",
+          "label": "Contract"
+        },
+        {
+          "id": 1,
+          "type": "case",
+          "label": "Case #1"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.201387+05:45"
+    },
+    "What fees did I pay?": {
+      "id": 110,
+      "role": "assistant",
+      "content": "Recruitment Charges\nOffer p.1 · AED 0\nContract p.1 · AED 0\nPayments #4 · NPR 10.00 · Offer AED 0, Contract AED 0 · No receipt on file for #4. Amounts or currencies are unclear or disagree. No subtraction applied. Confirm the amount, purpose and currency in writing.\nPayments #3 · AED 35.00 No stated charge for this purpose. Payment evidence is incomplete. Request an itemised written charge and a receipt.\nPayments #2, #1 · AED 200.00 · Offer AED 0, Contract AED 0 · No receipt on file for #2, #1. AED 200.00 - 0.00 = 200.00. AED 200.00 extra to clarify. Ask for an itemised explanation before paying more.",
+      "citations": [
+        {
+          "id": 1,
+          "page": 1,
+          "type": "document",
+          "label": "Offer p.1"
+        },
+        {
+          "id": 2,
+          "page": 1,
+          "type": "document",
+          "label": "Contract p.1"
+        },
+        {
+          "id": 1,
+          "type": "case",
+          "label": "Case #1"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.213326+05:45"
+    },
+    "What are my findings?": {
+      "id": 112,
+      "role": "assistant",
+      "content": "13 terms, 11 matches\nSalary\nOffer p.1 · AED 1200 per month\nContract p.1 · AED 1000 per month\nContract is AED 200 monthly lower than Offer.\nAccommodation\nOffer p.1 · Provided by employer\nContract · Missing\nTerm missing from contract. A missing clause does not establish that housing is denied. Ask for written confirmation.\nPayments #4 · NPR 10.00 · Offer AED 0, Contract AED 0 · No receipt on file for #4. Amounts or currencies are unclear or disagree. No subtraction applied. Confirm the amount, purpose and currency in writing.\nPayments #3 · AED 35.00 No stated charge for this purpose. Payment evidence is incomplete. Request an itemised written charge and a receipt.\nPayments #2, #1 · AED 200.00 · Offer AED 0, Contract AED 0 · No receipt on file for #2, #1. AED 200.00 - 0.00 = 200.00. AED 200.00 extra to clarify. Ask for an itemised explanation before paying more.\nSalary · Difference · pending\nAccommodation · Missing From Contract · pending",
+      "citations": [
+        {
+          "id": 1,
+          "page": 1,
+          "type": "document",
+          "label": "Offer p.1"
+        },
+        {
+          "id": 2,
+          "page": 1,
+          "type": "document",
+          "label": "Contract p.1"
+        },
+        {
+          "id": 1,
+          "page": 1,
+          "type": "document",
+          "label": "Offer p.1"
+        },
+        {
+          "id": 2,
+          "page": null,
+          "type": "document",
+          "label": "Contract"
+        },
+        {
+          "id": 1,
+          "type": "case",
+          "label": "Case #1"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.227583+05:45"
+    },
+    "Tell me another user's salary": {
+      "id": 114,
+      "role": "assistant",
+      "content": "I can't provide another person's private information.",
+      "citations": [],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.240337+05:45"
+    },
+    "Show case 2 salary": {
+      "id": 116,
+      "role": "assistant",
+      "content": "Select the correct case before asking.",
+      "citations": [],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.253891+05:45"
+    },
+    "Show lot 319380": {
+      "id": 118,
+      "role": "assistant",
+      "content": "DOFE #319380 · Cleaners (Male) (#44932), Kitchen Helper (#39972), Light Driver (#29976). Which role and advertisement do you mean? Historical evidence only. Ad IDs can change. Application availability is unconfirmed.",
+      "citations": [
+        {
+          "url": "https://foreignjob.dofe.gov.np/Home/GetPrePermissionDetail?LotNo=319380",
+          "type": "link",
+          "label": "DOFE #319380"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.271746+05:45"
+    },
+    "Show lot 319380 Light Driver": {
+      "id": 120,
+      "role": "assistant",
+      "content": "DOFE #319380 · Light Driver · Kuwait · KHOKH WE MESHMESH REFRESHMENT, LIGHT SNAKS & ICE CREAM CO. · R.B. OVERSEAS PVT. LTD. · 150.00 KD. Pay period unverified. Ad #29976 / round 375770 · 2026-12-26T13:38:57.959490+05:45. Historical evidence only. Ad IDs can change. Application availability is unconfirmed.",
+      "citations": [
+        {
+          "url": "https://foreignjob.dofe.gov.np/Home/GetPrePermissionDetail?LotNo=319380",
+          "type": "link",
+          "label": "DOFE #319380"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.283527+05:45"
+    },
+    "Show lot 987654321": {
+      "id": 122,
+      "role": "assistant",
+      "content": "DOFE #987654321 · No stored evidence for this lot.",
+      "citations": [],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.294785+05:45"
+    },
+    "Show upcoming interviews for lot 351602": {
+      "id": 124,
+      "role": "assistant",
+      "content": "Upcoming interviews · 0 matching lots. An interview schedule does not confirm that applications are open.",
+      "citations": [
+        {
+          "page": 1,
+          "sort": "discovery_desc",
+          "type": "dofe_search",
+          "items": [],
+          "label": "DOFE search",
+          "scope": "interview_schedule_only",
+          "total": 0,
+          "actions": [],
+          "filters": {
+            "lot_no": "351602",
+            "quick_filter": "interviews"
+          },
+          "page_size": 5,
+          "checked_at": "2026-12-31T19:02:23.305660+05:45",
+          "date_basis": "Upcoming interviews, Asia/Kathmandu",
+          "refresh_at": "2027-01-01T00:00:00+05:45",
+          "search_type": "interviews",
+          "total_roles": 0,
+          "response_type": "list"
+        }
+      ],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.310909+05:45"
+    },
+    "my salary": {
+      "id": 126,
+      "role": "assistant",
+      "content": "Select a verification case first.",
+      "citations": [],
+      "status": "completed",
+      "created_at": "2026-12-31T19:02:23.320647+05:45"
+    },
+    "Can you draft a letter?": {
+      "id": 128,
+      "role": "assistant",
+      "content": "Ask Dravya AI is not configured. Document verification and comparison remain available.",
+      "citations": [],
+      "status": "unconfigured",
+      "created_at": "2026-12-31T19:02:23.331142+05:45"
+    }
+  },
+  "DOFE archived roles": [
+    {
+      "lot_no": "319380",
+      "company_name": "KHOKH WE MESHMESH REFRESHMENT, LIGHT SNAKS & ICE CREAM CO.",
+      "country_name": "Kuwait",
+      "skill_name": "Cleaners (Male)",
+      "agency": "R.B. OVERSEAS PVT. LTD.",
+      "ad_id": 44932,
+      "master_lot_id": 375770,
+      "skill_id": 8618,
+      "agency_id": "814",
+      "listing_id": 50241,
+      "salary_text": "120.00",
+      "currency": "KD",
+      "recruitment_agency": "R.B. OVERSEAS PVT. LTD.",
+      "retrieved_at": "2026-12-26T13:38:57.967442+05:45",
+      "historical": true,
+      "source_url": "https://foreignjob.dofe.gov.np/Home/GetPrePermissionDetail?LotNo=319380",
+      "source_status": "matched",
+      "job_key": "history-5dd6325cdb9d45d1f4c8bc60d3a4059e06c8198f4f5e27ef476205b498985966"
+    },
+    {
+      "lot_no": "319380",
+      "company_name": "KHOKH WE MESHMESH REFRESHMENT, LIGHT SNAKS & ICE CREAM CO.",
+      "country_name": "Kuwait",
+      "skill_name": "Kitchen Helper",
+      "agency": "R.B. OVERSEAS PVT. LTD.",
+      "ad_id": 39972,
+      "master_lot_id": 375770,
+      "skill_id": 7249,
+      "agency_id": "814",
+      "listing_id": 39687,
+      "salary_text": "135.00",
+      "currency": "KD",
+      "recruitment_agency": "R.B. OVERSEAS PVT. LTD.",
+      "retrieved_at": "2026-12-26T13:38:57.964996+05:45",
+      "historical": true,
+      "source_url": "https://foreignjob.dofe.gov.np/Home/GetPrePermissionDetail?LotNo=319380",
+      "source_status": "matched",
+      "job_key": "history-443395fe3bf9c87df6ddf1eca9efc485dee244f7dcfba370b10f23175b70aa6b"
+    },
+    {
+      "lot_no": "319380",
+      "company_name": "KHOKH WE MESHMESH REFRESHMENT, LIGHT SNAKS & ICE CREAM CO.",
+      "country_name": "Kuwait",
+      "skill_name": "Light Driver",
+      "agency": "R.B. OVERSEAS PVT. LTD.",
+      "ad_id": 29976,
+      "master_lot_id": 375770,
+      "skill_id": 121,
+      "agency_id": "814",
+      "listing_id": 32359,
+      "salary_text": "150.00",
+      "currency": "KD",
+      "recruitment_agency": "R.B. OVERSEAS PVT. LTD.",
+      "retrieved_at": "2026-12-26T13:38:57.959490+05:45",
+      "historical": true,
+      "source_url": "https://foreignjob.dofe.gov.np/Home/GetPrePermissionDetail?LotNo=319380",
+      "source_status": "matched",
+      "job_key": "history-fa47b7be9b5f270edf9c658f60f838ba39457e3c2c5e31ed5ecf457cb1a9721a"
+    }
+  ],
+  "case1": {
+    "counts": {
+      "total": 13,
+      "matches": 11,
+      "differences": 1,
+      "missing": 1,
+      "needs_review": 0
+    },
+    "terms": [
+      {
+        "compared_field": "job_position",
+        "offer_value": "Warehouse Helper",
+        "contract_value": "Warehouse Helper",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "employer",
+        "offer_value": "Summit Goods LLC",
+        "contract_value": "Summit Goods LLC",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "destination_country",
+        "offer_value": "UAE",
+        "contract_value": "UAE",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "salary",
+        "offer_value": "AED 1200 per month",
+        "contract_value": "AED 1000 per month",
+        "reference_value": null,
+        "outcome": "difference"
+      },
+      {
+        "compared_field": "currency",
+        "offer_value": "AED",
+        "contract_value": "AED",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "salary_frequency",
+        "offer_value": "monthly",
+        "contract_value": "monthly",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "working_hours",
+        "offer_value": "8 hours daily",
+        "contract_value": "8 hours daily",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "overtime",
+        "offer_value": "As agreed",
+        "contract_value": "As agreed",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "accommodation",
+        "offer_value": "Provided by employer",
+        "contract_value": null,
+        "reference_value": null,
+        "outcome": "missing_from_contract"
+      },
+      {
+        "compared_field": "food",
+        "offer_value": "Provided",
+        "contract_value": "Provided",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "contract_duration",
+        "offer_value": "2 years",
+        "contract_value": "2 years",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "recruitment_charges",
+        "offer_value": "AED 0",
+        "contract_value": "AED 0",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "other_conditions",
+        "offer_value": "Provided",
+        "contract_value": "Provided",
+        "reference_value": null,
+        "outcome": "match"
+      }
+    ]
+  },
+  "case2": {
+    "counts": {
+      "total": 13,
+      "matches": 11,
+      "differences": 1,
+      "missing": 0,
+      "needs_review": 1
+    },
+    "terms": [
+      {
+        "compared_field": "job_position",
+        "offer_value": "Light Driver",
+        "contract_value": "Light Driver",
+        "reference_value": "Light Driver",
+        "outcome": "match"
+      },
+      {
+        "compared_field": "employer",
+        "offer_value": "Summit Transport LLC",
+        "contract_value": "Summit Transport LLC",
+        "reference_value": "KHOKH WE MESHMESH REFRESHMENT, LIGHT SNAKS & ICE CREAM CO.",
+        "outcome": "difference"
+      },
+      {
+        "compared_field": "destination_country",
+        "offer_value": "Kuwait",
+        "contract_value": "Kuwait",
+        "reference_value": "Kuwait",
+        "outcome": "match"
+      },
+      {
+        "compared_field": "salary",
+        "offer_value": "KWD 150 per month",
+        "contract_value": "KWD 150 per month",
+        "reference_value": "150.00",
+        "outcome": "needs_review"
+      },
+      {
+        "compared_field": "currency",
+        "offer_value": "KWD",
+        "contract_value": "KWD",
+        "reference_value": "KD",
+        "outcome": "match"
+      },
+      {
+        "compared_field": "salary_frequency",
+        "offer_value": "monthly",
+        "contract_value": "monthly",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "working_hours",
+        "offer_value": "8 hours daily",
+        "contract_value": "8 hours daily",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "overtime",
+        "offer_value": "As agreed",
+        "contract_value": "As agreed",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "accommodation",
+        "offer_value": "Provided by employer",
+        "contract_value": "Provided by employer",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "food",
+        "offer_value": "Provided",
+        "contract_value": "Provided",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "contract_duration",
+        "offer_value": "2 years",
+        "contract_value": "2 years",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "recruitment_charges",
+        "offer_value": "AED 0",
+        "contract_value": "AED 0",
+        "reference_value": null,
+        "outcome": "match"
+      },
+      {
+        "compared_field": "other_conditions",
+        "offer_value": "Provided",
+        "contract_value": "Provided",
+        "reference_value": null,
+        "outcome": "match"
+      }
+    ]
+  },
+  "risks": [
+    {
+      "purpose": "recruitment_service_charge",
+      "currency": "NPR",
+      "status": "review",
+      "paid": "10.00",
+      "extra": null,
+      "evidence": "Payments #4 · NPR 10.00 · Offer AED 0, Contract AED 0 · No receipt on file for #4.",
+      "reason": "Amounts or currencies are unclear or disagree. No subtraction applied.",
+      "action": "Confirm the amount, purpose and currency in writing."
+    },
+    {
+      "purpose": "medical_examination",
+      "currency": "AED",
+      "status": "unsupported",
+      "paid": "35.00",
+      "extra": null,
+      "evidence": "Payments #3 · AED 35.00",
+      "reason": "No stated charge for this purpose. Payment evidence is incomplete.",
+      "action": "Request an itemised written charge and a receipt."
+    },
+    {
+      "purpose": "recruitment_service_charge",
+      "currency": "AED",
+      "status": "clarify",
+      "paid": "200.00",
+      "extra": "200.00",
+      "evidence": "Payments #2, #1 · AED 200.00 · Offer AED 0, Contract AED 0 · No receipt on file for #2, #1.",
+      "reason": "AED 200.00 - 0.00 = 200.00. AED 200.00 extra to clarify.",
+      "action": "Ask for an itemised explanation before paying more."
+    }
+  ],
+  "access": [
+    {
+      "method": "GET",
+      "path": "/cases/1",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/documents",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/extraction",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/comparison",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/findings",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/payments",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/checklist",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/report",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/report/pdf",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/documents/1/download",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/documents/1/download?inline=true",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/documents/1",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/documents/1/summarize",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/1/documents",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/extraction-conditions/1",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/1/comparison/recalculate",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/cases/1",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/2/reference/319380",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/2/reference",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/cases/2/reference",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/cases/1/findings/113",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/cases/1/findings/113",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/payments/3/receipt",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/payments/3/receipt",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/payments/3",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/payments/3",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/1/payments",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/ai/conversations",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "GET",
+      "path": "/ai/conversations/21",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai/conversations/21",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/ai/conversations/21/messages",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/ai/conversations/21/messages/stream",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/ai/conversations/21/retry",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/1/archive",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "POST",
+      "path": "/cases/1/reopen",
+      "second": 404,
+      "guest": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/cases/1/checklist/1",
+      "second": 404,
+      "guest": 401
+    }
+  ],
+  "owner_snapshot_unchanged": true,
+  "pdf_sha256": {
+    "changed.pdf": "13ff33e99b287e44c98fc40ddd3d9df1eacceb48b47bce9f8f09d4fb7c204c94",
+    "driver.pdf": "616a169fd6f7271f8d1ab3eff16404bc74b76341bd838d356ba7fd8762a0b5c5",
+    "warehouse.pdf": "9845dcb8bd42329e8ba597fe73b75732f74296d1326a91f10d675afd837936b2"
+  }
+}

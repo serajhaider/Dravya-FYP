@@ -23,6 +23,7 @@ from app.schemas.all import (
     LinkDofeReferenceRequest,
     PaymentCreateRequest,
 )
+from app.services.case_reference import lookup_roles
 from app.services.case_service import VerificationCaseService
 from app.services.comparison_service import ComparisonService
 from app.services.document_extraction_service import DocumentService, run_document_processing_job
@@ -167,6 +168,22 @@ def reopen_case(case_id: int, current_user: User = Depends(get_current_user), db
     return {"id": c.id, "status": c.status}
 
 
+@router.get("/cases/{case_id}/reference/{lot_no}")
+def exact_reference(case_id: int, lot_no: str, current_user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db), dofe_db: Session = Depends(get_dofe_db)):
+    VerificationCaseService.get_owned_case(db, case_id, current_user)
+    return lookup_roles(dofe_db, lot_no.strip())
+
+
+@router.delete("/cases/{case_id}/reference")
+def unlink_reference(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    case = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    case.selected_reference_snapshot = case.selected_reference_job_key = case.dofe_lot_no = None
+    VerificationCaseService.log_activity(db, case.id, "case.dofe_unlinked", "Removed DOFE role.", current_user.id)
+    ComparisonService.recalculate_case_comparisons(db, case)
+    return {"id": case.id, "selected_reference": None}
+
+
 @router.post("/cases/{case_id}/reference")
 def link_dofe_reference(
     case_id: int,
@@ -279,7 +296,8 @@ def review_extracted_condition(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    cond = db.get(ExtractedCondition, condition_id)
+    cond = (db.query(ExtractedCondition).join(Document)
+            .filter(ExtractedCondition.id == condition_id, Document.user_id == current_user.id).first())
     if not cond:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Extracted condition not found.")
     doc = DocumentService.get_owned_document(db, cond.document_id, current_user)
@@ -300,7 +318,7 @@ def review_extracted_condition(
         doc.processing_status = "confirmed"
 
     ComparisonService.mark_outdated(db, doc.case_id)
-    db.commit()
+    db.flush()
 
     case = db.get(VerificationCase, doc.case_id)
     if case:
@@ -463,6 +481,7 @@ def get_case_payments(case_id: int, current_user: User = Depends(get_current_use
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
     summary = RecruitmentPaymentService.get_summary(db, c)
     return {
+        "risks": summary["risks"],
         "count": summary["count"],
         "totals_by_currency": summary["totals_by_currency"],
         "with_receipt": summary["with_receipt"],
@@ -503,6 +522,7 @@ def create_case_payment(
         payment_date=payload.payment_date,
         category=payload.category,
         description=payload.description,
+        request_id=payload.request_id,
         recipient=payload.recipient,
     )
     return {"id": p.id, "amount": float(p.amount), "currency": p.currency}
@@ -570,5 +590,5 @@ def download_case_report_pdf(case_id: int, current_user: User = Depends(get_curr
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="dravya-case-{c.id}-report.pdf"'},
+        headers={"Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="dravya-case-{c.id}-report.pdf"'},
     )

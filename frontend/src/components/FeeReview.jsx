@@ -1,0 +1,20 @@
+import React from 'react';
+import { useI18n } from '../context/I18nContext';
+
+export function FeeReview({ risks }) {
+  const { lang } = useI18n();
+  const ne = lang === 'ne';
+  const labels = ne
+    ? { within: 'थप शुल्क छैन', clarify: 'थप शुल्कबारे सोध्नुहोस्', review: 'रकम वा मुद्रा जाँच्नुहोस्', unsupported: 'प्रमाण अपुग' }
+    : { within: 'No extra charge', clarify: 'Clarify additional charge', review: 'Review amount or currency', unsupported: 'Missing evidence' };
+  if (!risks?.length) return null;
+  return <section className="space-y-3 [overflow-wrap:anywhere]">
+    <h2 className="font-bold text-lg text-navy">{ne ? 'भुक्तानी समीक्षा' : 'Payment review'}</h2>
+    {risks.map(item => <article key={item.purpose + item.currency}
+      className={'space-y-1 rounded-xl border p-4 text-sm ' + (item.status === 'within' ? 'bg-teal-50 border-teal-200' : 'bg-amber-50 border-amber-200')}>
+      <h3 className="font-bold">{labels[item.status]} · {item.purpose.replaceAll('_', ' ')}</h3>
+      <p>{item.evidence}</p><p>{item.reason}</p>
+      <p className="font-medium">{item.action}</p>
+    </article>)}
+  </section>;
+}

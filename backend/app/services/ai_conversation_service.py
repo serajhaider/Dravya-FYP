@@ -17,6 +17,8 @@ from app.models.document import Document
 from app.services.ai_provider import get_ai_provider
 from app.services.case_service import VerificationCaseService
 from app.services.context_retrieval_service import ContextRetrievalService, WEBSITE_HELP_DOCS
+from app.services.case_reference import lookup_roles
+from app.services.payment_service import RecruitmentPaymentService
 from app.services.dofe_interview_service import INTERVIEW_FILTERS
 from app.services.dofe_open_lot_service import DofeOpenLotService
 
@@ -69,7 +71,7 @@ def _contract_salary_request(prompt: str) -> bool:
 def _other_user_private_request(prompt: str) -> bool:
     lowered = prompt.casefold()
     markers = (
-        "another user's", "other user's", "someone else's", "other workers",
+        "another user", "other user", "another account", "another person", "other user's", "someone else's", "other workers",
         "phone number of", "email address of", "अरूको फोन", "अरू व्यक्तिको",
         "अर्को प्रयोगकर्ताको", "user list", "list of users", "all registered users",
     )
@@ -360,6 +362,96 @@ def _get_contract_salary_answer(db: Session, user: User, case_id: int, language:
     }
 
 
+def _exact_role_answer(prompt, lot, language, db):
+    ne = language == "ne"
+    found = lookup_roles(db, lot) if db is not None else {"status": "unavailable", "jobs": []}
+    jobs = found["jobs"]
+    if not jobs:
+        reasons = {
+            "unknown": ("No stored evidence for this lot.", "यो लटको प्रमाण भेटिएन।"),
+            "conflict": ("Conflicting or incomplete identity. Verify the original advertisement.", "विवरण मिलेन। मूल विज्ञापन जाँच्नुहोस्।"),
+        }
+        reason = reasons.get(found["status"], ("Source unavailable. Try again.", "स्रोत उपलब्ध छैन। फेरि प्रयास गर्नुहोस्।"))
+        return {"content": f"DOFE #{lot} · {reason[ne]}", "citations": []}
+    matches = [job for job in jobs if _normalized_search_text(job["skill_name"]) in _normalized_search_text(prompt)]
+    if len(matches) != 1 and len(jobs) > 1:
+        names = ", ".join(f"{j['skill_name']} (#{j['ad_id']})" for j in jobs)
+        message = f"DOFE #{lot} · {names}. " + ("कुन पद र विज्ञापन हो?" if ne else "Which role and advertisement do you mean?")
+    else:
+        job = (matches or jobs)[0]
+        pay = job.get("salary_text")
+        salary = f"{pay} {job['currency'] or ''}" if pay is not None else "—"
+        message = (f"DOFE #{lot} · {job['skill_name']} · {job['country_name']} · {job['company_name']} · "
+                   f"{job['agency']} · {salary}. " +
+                   ("भुक्तानी अवधि पुष्टि छैन।" if ne else "Pay period unverified.") +
+                   f" Ad #{job['ad_id']} / round {job['master_lot_id']} · {job['retrieved_at']}.")
+    message += (" पुरानो अभिलेख मात्र। आवेदन खुला भएको पुष्टि छैन।" if ne else
+                " Historical evidence only. Ad IDs can change. Application availability is unconfirmed.")
+    return {"content": message, "citations": [{"type": "link", "label": f"DOFE #{lot}", "url": jobs[0]["source_url"]}]}
+
+
+def _case_answer(db, user, case_id, prompt, language):
+    ne = language == "ne"
+    fees = re.search(r"\b(?:fees?|payments?|charges?|paid|receipts?|costs?)\b|शुल्क|भुक्तानी|खर्च", prompt)
+    salary = re.search(r"\b(?:salary|salaries|pay|wages?)\b|तलब", prompt)
+    if fees and "salary" not in prompt and "तलब" not in prompt:
+        salary = False
+    housing = re.search(r"accommodation|housing|lodging|आवास|बसोबास", prompt)
+    findings = re.search(r"\b(?:findings?|discrepancies|risks?|differences|mismatches)\b|जोखिम|भिन्नता", prompt)
+    if not any((fees, salary, housing, findings)):
+        return None
+    if not case_id:
+        return {"content": "पहिला आफ्नो केस छान्नुहोस्।" if ne else "Select a verification case first.", "citations": []}
+    case = VerificationCaseService.get_owned_case(db, case_id, user, allow_admin=False)
+    rows = {x.compared_field: x for x in case.comparisons if not x.is_outdated}
+    lines, citations = [], []
+    if not rows and salary and not (fees or findings or housing or _contract_salary_request(prompt)):
+        return None  # No document result. Respect the existing consent and provider fallback.
+    if findings:
+        lines.append((f"{len(rows)} सर्त, " if ne else f"{len(rows)} terms, ") +
+                     f"{sum(x.outcome == 'match' for x in rows.values())} " + ("मिलान" if ne else "matches"))
+    for key, wanted in (("salary", salary), ("accommodation", housing), ("recruitment_charges", fees)):
+        row = rows.get(key)
+        if not wanted and not (findings and row and row.outcome != "match"):
+            continue
+        evidence = (row.calculation_details or {}).get("evidence") if row else None
+        if not evidence:
+            if key == "salary" and _contract_salary_request(prompt) and not housing and not fees:
+                return _get_contract_salary_answer(db, user, case_id, language)
+            lines.append(f"{key}: " + ("तुलना फेरि गर्नुहोस्।" if ne else "No current evidence. Review documents and recalculate."))
+            continue
+        name = ({"salary": "तलब", "accommodation": "आवास", "recruitment_charges": "शुल्क"}[key]
+                if ne else key.replace("_", " ").title())
+        lines.append(name)
+        complete = True
+        for source, label in (("offer", "अफर" if ne else "Offer"), ("contract", "करार" if ne else "Contract")):
+            doc = evidence.get(source + "_document") or {}
+            value = doc.get("reviewed_value")
+            if not value and doc.get("extracted_value"):
+                complete = False
+                value = "समीक्षा बाँकी" if ne else "Review required"
+            page = doc.get("source_page")
+            citation = f"{label} p.{page}" if page else label
+            lines.append(f"{citation} · {_clean_public_text(value) if value else ('उल्लेख छैन' if ne else 'Missing')}")
+            if doc.get("document_id"):
+                citations.append({"type": "document", "id": doc["document_id"], "page": page, "label": citation})
+        if row.reference_value is not None:
+            ref = case.selected_reference_snapshot or {}
+            lines.append(f"DOFE #{case.dofe_lot_no} · {ref.get('skill_name')} · {_clean_public_text(row.reference_value)}")
+        if complete and row.calculation_details.get("reason"):
+            lines.append(row.calculation_details["reason"])
+    if fees or findings:
+        risks = RecruitmentPaymentService.get_summary(db, case)["risks"]
+        for risk in risks:
+            lines.append(" ".join([risk["evidence"], risk["reason"], risk["action"]]))
+        if fees and not risks:
+            lines.append("भुक्तानी अभिलेख छैन।" if ne else "No payments recorded.")
+    if findings:
+        lines += [f"{f.title} · {f.review_status}" for f in case.findings]
+    citations.append({"type": "case", "id": case.id, "label": f"Case #{case.id}"})
+    return {"content": "\n".join(lines), "citations": citations}
+
+
 def _structured_reply(
     db: Session,
     user: User,
@@ -378,17 +470,20 @@ def _structured_reply(
             ),
             "citations": [],
         }
-    if _contract_salary_request(prompt):
-        if conversation.case_id is None:
-            return {
-                "content": (
-                    "तलबबारे उत्तर दिन कृपया आफ्नो प्रमाणीकरण केस छान्नुहोस्।"
-                    if language == "ne"
-                    else "Select a verification case so I can check its reviewed contract."
-                ),
-                "citations": [],
-            }
-        return _get_contract_salary_answer(db, user, conversation.case_id, language)
+    normalized = _normalized_search_text(prompt)
+    lot = re.search(r"(?:^|\s)(?:lot|लट)\s*(?:no|number|नम्बर)?\s*(\d{3,18})\b", normalized)
+    if not lot and normalized.isdecimal() and 3 <= len(normalized) <= 18 and conversation.mode == "dofe":
+        return _exact_role_answer(prompt, normalized, language, dofe_db)
+    if lot and not re.search(r"interview|अन्तर्वार्ता|अन्तरवार्ता|deadline|closing", normalized):
+        return _exact_role_answer(prompt, lot[1], language, dofe_db)
+    requested = re.search(r"(?:case|केस)\s*(?:no|number)?\s*(\d+)", normalized)
+    if requested and str(conversation.case_id) != requested[1]:
+        return {"content": "सही केस छान्नुहोस्।" if language == "ne" else "Select the correct case before asking.", "citations": []}
+    if conversation.mode == "case" or _private_case_request(prompt) or _contract_salary_request(prompt) or re.search(
+            r"\bmy (?:fees?|accommodation|payments?|findings)\b|मेरो (?:शुल्क|आवास)", lowered):
+        answer = _case_answer(db, user, conversation.case_id, lowered, language)
+        if answer:
+            return answer
     if _private_case_request(prompt):
         if conversation.case_id is None:
             return {
@@ -835,6 +930,8 @@ class AiConversationService:
         conv = db.get(AiConversation, conversation_id)
         if not conv or conv.user_id != user.id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        if conv.case_id is not None:
+            VerificationCaseService.get_owned_case(db, conv.case_id, user, allow_admin=False)
         return conv
 
     @classmethod
