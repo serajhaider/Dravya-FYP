@@ -12,7 +12,7 @@ from app.services.dofe_open_lot_service import _plain_text
 
 LOOKUP = """
 SELECT s.lot_no, s.lot_detail_id, s.company_name, s.country_name, s.skill_name,
-       s.currency, s.raw_json, s.checked_at, s.ad_id, s.outcome, s.agency, c.evidence
+       s.currency, s.raw_json, s.last_seen_at, s.checked_at, s.ad_id, s.outcome, s.agency, c.evidence
 FROM public.dofe_interview_sources s
 LEFT JOIN public.dofe_interview_checks c
   ON (c.lot_no,c.listing_id,c.listing_seen_at,c.checked_at,c.ad_id)
@@ -42,28 +42,84 @@ def historical_role(row):
                listing_id=row["lot_detail_id"], salary_text=raw.get("salaryStr"), currency=row["currency"],
                recruitment_agency=job["agency"], retrieved_at=row["checked_at"].isoformat(),
                historical=True, source_url=proof["permission"], source_status=row["outcome"])
+    # Only explicitly labelled terms from this exact listing revision are eligible.
+    for source, target in (("salaryFrequency", "salary_frequency"), ("salaryType", "salary_type"),
+                           ("workingHours", "working_hours"), ("contractPeriod", "contract_period"),
+                           ("accommodation", "accommodation"), ("food", "food"), ("serviceCharge", "service_charge")):
+        value = raw.get(source)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool) and str(value).strip():
+            job[target] = str(value).strip()
     job["job_key"] = "history-" + hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest()
     return job
+
+
+def _listing(row):
+    raw = row.get("raw_json") or {}
+    return dict(lot_no=row["lot_no"], skill_name=row.get("skill_name") or raw.get("skillName"),
+                company_name=row.get("company_name") or raw.get("companyName"),
+                country_name=row.get("country_name") or raw.get("countryName"),
+                agency=row.get("agency") or raw.get("raName"), salary_text=raw.get("salaryStr"),
+                currency=row.get("currency") or raw.get("currency"),
+                retrieved_at=str(row.get("last_seen_at") or row.get("checked_at") or ""))
+
+
+def _extra_listings(db, lot):
+    # The public view omits ambiguous revisions. These fallbacks are display-only.
+    # Use a savepoint because some older installations lack the optional tables.
+    if db.get_bind().dialect.name != "postgresql":
+        return []
+    result = []
+    for sql in ("""
+        SELECT DISTINCT ON (raw_json->>'skillName', raw_json->>'companyName',
+                            raw_json->>'countryName', raw_json->>'salaryStr', raw_json->>'currency')
+               lot_no, raw_json, observed_at AS last_seen_at
+        FROM public.dofe_listing_observations WHERE lot_no=:lot
+        ORDER BY raw_json->>'skillName', raw_json->>'companyName', raw_json->>'countryName',
+                 raw_json->>'salaryStr', raw_json->>'currency', observed_at DESC
+    """, """
+        SELECT lot_no, skill_name, employer_name AS company_name, country AS country_name,
+               recruitment_agency AS agency, currency, source_accessed_at AS last_seen_at,
+               jsonb_build_object('salaryStr',salary_text) AS raw_json
+        FROM public.dofe_reference_jobs WHERE lot_no=:lot
+    """):
+        try:
+            with db.begin_nested():
+                result.extend(_listing(r) for r in db.execute(text(sql), {"lot": lot}).mappings())
+        except SQLAlchemyError:
+            continue
+    return result
 
 
 def lookup_roles(db, lot):
     if not re.fullmatch(r"[0-9]{1,18}", lot):
         return {"status": "invalid", "jobs": []}
     try:
-        rows = db.execute(text(LOOKUP), {"lot": lot}).mappings().all()
+        with db.begin_nested():
+            rows = db.execute(text(LOOKUP), {"lot": lot}).mappings().all()
     except SQLAlchemyError:
-        return {"status": "unavailable", "jobs": []}
-    jobs = []
-    seen = {}
+        rows = []
+        failed = True
+    else:
+        failed = False
+    jobs, seen, listings = {}, {}, []
+    conflict = False
     for row in rows:
         job = historical_role(row)
         if job:
             key = (job["master_lot_id"], job["skill_id"], job["agency_id"])
             seen.setdefault(key, set()).add(job["job_key"])
-            jobs.append(job)
+            jobs[job["job_key"]] = job
+        else:
+            conflict |= row["outcome"] in ("conflict", "mismatch", "matched")
+            listings.append(_listing(row))
     if any(len(keys) > 1 for keys in seen.values()):
         return {"status": "conflict", "jobs": []}
-    state = "ok" if jobs else "unknown"
-    if len(jobs) < len(rows):
-        state = "partial" if jobs else "conflict"
-    return {"status": state, "jobs": list({j["job_key"]: j for j in jobs}.values())}
+    if not rows:
+        listings = _extra_listings(db, lot)
+    distinct = {}
+    for row in listings:
+        key = tuple(norm(row[k]) for k in ("skill_name", "company_name", "country_name", "agency", "currency", "salary_text"))
+        distinct.setdefault(key, row)
+    status = ("partial" if listings else "ok") if jobs else (
+        "conflict" if conflict else "incomplete" if listings else "unavailable" if failed else "unknown")
+    return {"status": status, "jobs": list(jobs.values()), "listings": list(distinct.values())}

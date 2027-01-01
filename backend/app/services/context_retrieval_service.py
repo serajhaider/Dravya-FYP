@@ -105,7 +105,8 @@ class ContextRetrievalService:
             f"Recruitment Agency: {case.recruitment_agency or 'Not specified'}\nDOFE Lot: {case.dofe_lot_no or 'Not linked'}"
         )
 
-        for doc in case.documents:
+        from app.services.lot_detection import active_documents
+        for doc in active_documents(case).values():
             sources.append(
                 {
                     "type": "document",
@@ -115,6 +116,8 @@ class ContextRetrievalService:
             )
             cond_lines = []
             for c in doc.extracted_conditions:
+                if c.field_name in ("dofe_lot", "lot_occurrence"):
+                    continue
                 if c.review_status in ("confirmed", "edited") and c.user_reviewed_value:
                     src = f" (Page {c.source_page})" if c.source_page else ""
                     cond_lines.append(f"  - {c.field_name}: {c.user_reviewed_value}{src}")

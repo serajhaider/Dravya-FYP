@@ -25,7 +25,8 @@ from app.schemas.all import (
 )
 from app.services.case_reference import lookup_roles
 from app.services.case_service import VerificationCaseService
-from app.services.comparison_service import ComparisonService
+from app.services.comparison_service import ComparisonService, obsolete, source_state
+from app.services.lot_detection import lot_value, suggestion, sync_lookup, record_detection
 from app.services.document_extraction_service import DocumentService, run_document_processing_job
 from app.services.payment_service import RecruitmentPaymentService
 from app.services.report_service import CaseReportService
@@ -68,7 +69,7 @@ def list_cases(
             "dofe_lot_no": c.dofe_lot_no,
             "status": c.status,
             "document_count": len(c.documents),
-            "finding_count": len(c.findings),
+            "finding_count": 0 if obsolete(c) else len(c.findings),
             "created_at": c.created_at.isoformat(),
             "updated_at": c.updated_at.isoformat(),
         }
@@ -119,12 +120,13 @@ def get_case(case_id: int, current_user: User = Depends(get_current_user), db: S
         "updated_at": c.updated_at.isoformat(),
         "counts": {
             "documents": len(c.documents),
-            "comparisons": len(c.comparisons),
-            "findings": len(c.findings),
+            "comparisons": 0 if obsolete(c) else sum(x.outcome != "pending" for x in c.comparisons),
+            "findings": 0 if obsolete(c) else len(c.findings),
             "payments": len(c.payments),
             "checklist_checked": checked,
             "checklist_total": len(c.checklist_items),
         },
+        "comparison_state": {**source_state(c), "requires_recalculation": obsolete(c)},
         "activities": [
             {
                 "id": a.id,
@@ -168,6 +170,22 @@ def reopen_case(case_id: int, current_user: User = Depends(get_current_user), db
     return {"id": c.id, "status": c.status}
 
 
+@router.get("/cases/{case_id}/lot-review")
+def lot_review(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    case = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    return suggestion(db, case)
+
+
+@router.post("/cases/{case_id}/lot-review")
+def refresh_lot(case_id: int, skip: bool = False, current_user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    case = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    db.refresh(case, with_for_update=True)
+    sync_lookup(db, case, refresh=True, skip=skip)
+    db.commit()
+    return suggestion(db, case)
+
+
 @router.get("/cases/{case_id}/reference/{lot_no}")
 def exact_reference(case_id: int, lot_no: str, current_user: User = Depends(get_current_user),
                     db: Session = Depends(get_db), dofe_db: Session = Depends(get_dofe_db)):
@@ -178,8 +196,10 @@ def exact_reference(case_id: int, lot_no: str, current_user: User = Depends(get_
 @router.delete("/cases/{case_id}/reference")
 def unlink_reference(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     case = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    db.refresh(case, with_for_update=True)
+    previous = case.selected_reference_snapshot
     case.selected_reference_snapshot = case.selected_reference_job_key = case.dofe_lot_no = None
-    VerificationCaseService.log_activity(db, case.id, "case.dofe_unlinked", "Removed DOFE role.", current_user.id)
+    VerificationCaseService.log_activity(db, case.id, "case.dofe_unlinked", "Removed DOFE role.", current_user.id, metadata=previous)
     ComparisonService.recalculate_case_comparisons(db, case)
     return {"id": case.id, "selected_reference": None}
 
@@ -193,6 +213,9 @@ def link_dofe_reference(
     dofe_db: Session = Depends(get_dofe_db),
 ):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    db.refresh(c, with_for_update=True)
+    if "previous_job_key" in payload.model_fields_set and payload.previous_job_key != c.selected_reference_job_key:
+        raise HTTPException(409, "The linked role has changed. Refresh the case before confirming.")
     updated = VerificationCaseService.link_dofe_reference(
         db=db,
         dofe_db=dofe_db,
@@ -282,7 +305,7 @@ def get_case_extraction(case_id: int, current_user: User = Depends(get_current_u
                     "review_status": cond.review_status,
                     "reviewed_at": cond.reviewed_at.isoformat() if cond.reviewed_at else None,
                 }
-                for cond in d.extracted_conditions
+                for cond in d.extracted_conditions if cond.field_name not in ("lot_occurrence", "dofe_lot")
             ],
         }
         for d in docs
@@ -303,8 +326,14 @@ def review_extracted_condition(
     doc = DocumentService.get_owned_document(db, cond.document_id, current_user)
 
     # Retain original extracted_value intact; store human correction separately
+    if cond.field_name == "lot_occurrence":
+        raise HTTPException(404, "Extracted condition not found.")
     if payload.user_reviewed_value is not None:
-        cond.user_reviewed_value = payload.user_reviewed_value.strip() if payload.user_reviewed_value.strip() else None
+        value = payload.user_reviewed_value.strip()
+        if cond.field_name == "dofe_lot" and value and not lot_value(value):
+            raise HTTPException(422, "Check the six digits of the lot number.")
+        # Empty string means deliberately cleared. None means never edited.
+        cond.user_reviewed_value = value
     elif cond.user_reviewed_value is None:
         cond.user_reviewed_value = cond.extracted_value
 
@@ -313,11 +342,10 @@ def review_extracted_condition(
     cond.reviewed_by_user_id = current_user.id
 
     # If all conditions on this document are reviewed, mark document confirmed
-    all_reviewed = all(c.review_status in ("confirmed", "edited") for c in doc.extracted_conditions)
+    all_reviewed = all(c.review_status in ("confirmed", "edited") for c in doc.extracted_conditions if c.field_name not in ("lot_occurrence", "dofe_lot"))
     if all_reviewed:
         doc.processing_status = "confirmed"
 
-    ComparisonService.mark_outdated(db, doc.case_id)
     db.flush()
 
     case = db.get(VerificationCase, doc.case_id)
@@ -344,9 +372,12 @@ def get_case_comparison(
     db: Session = Depends(get_db),
 ):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
-    all_comps = db.query(Comparison).filter(Comparison.case_id == c.id).all()
+    legacy = obsolete(c)
+    all_comps = [] if legacy else db.query(Comparison).filter(Comparison.case_id == c.id).order_by(Comparison.id).all()
     counts = {
-        "total": len(all_comps),
+        "total": sum(x.outcome != "pending" for x in all_comps),
+        "pending": sum(x.outcome == "pending" for x in all_comps),
+        "unavailable": sum(x.outcome == "reference_unavailable" for x in all_comps),
         "matches": sum(1 for x in all_comps if x.outcome == "match"),
         "differences": sum(1 for x in all_comps if x.outcome == "difference"),
         "missing": sum(
@@ -367,7 +398,11 @@ def get_case_comparison(
     elif outcome_filter == "needs_review":
         filtered = [x for x in all_comps if x.outcome in ("needs_review", "insufficient_information")]
 
+    elif outcome_filter == "unavailable":
+        filtered = [x for x in all_comps if x.outcome == "reference_unavailable"]
+
     return {
+        **source_state(c), "requires_recalculation": legacy,
         "case_id": c.id,
         "dofe_reference": c.selected_reference_snapshot,
         "counts": counts,
@@ -391,6 +426,14 @@ def get_case_comparison(
 @router.post("/cases/{case_id}/comparison/recalculate")
 def recalculate_comparison(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
+    db.refresh(c, with_for_update=True)
+    for d in c.documents:
+        if d.extraction_status == "completed" and not any(x.field_name == "dofe_lot" for x in d.extracted_conditions):
+            # The saved concatenated text loses blank pages and paragraph boundaries.
+            pages = [{"page": 1 if d.page_count == 1 else None, "text": d.extracted_text or ""}]
+            record_detection(db, d, pages)
+            db.flush()
+            db.expire(d, ["extracted_conditions"])
     ComparisonService.recalculate_case_comparisons(db, c)
     return {"message": "Comparisons recalculated."}
 
@@ -398,7 +441,7 @@ def recalculate_comparison(case_id: int, current_user: User = Depends(get_curren
 @router.get("/cases/{case_id}/findings")
 def list_findings(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
-    findings = db.query(Finding).filter(Finding.case_id == c.id).order_by(Finding.id.asc()).all()
+    findings = [] if obsolete(c) else db.query(Finding).filter(Finding.case_id == c.id).order_by(Finding.id.asc()).all()
     return [
         {
             "id": f.id,
@@ -427,6 +470,8 @@ def get_finding_detail(
     f = db.get(Finding, finding_id)
     if not f or f.case_id != c.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found.")
+    if obsolete(c):
+        raise HTTPException(409, "Recalculate this case before inspecting earlier findings.")
     comp = f.comparison
     return {
         "id": f.id,

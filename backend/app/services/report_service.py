@@ -13,6 +13,7 @@ from fpdf.enums import XPos, YPos
 from sqlalchemy.orm import Session
 
 from app.models.case import VerificationCase
+from app.services.comparison_service import source_state, obsolete
 from app.services.payment_service import RecruitmentPaymentService
 
 
@@ -102,11 +103,13 @@ class VerificationPDF(FPDF):
             details = item["calculation_details"] or {}
             evidence = details.get("evidence", {})
             for source in ("offer", "contract"):
-                doc = evidence.get(source + "_document") or {}
+                doc = evidence.get(source + "_document")
+                if not doc:
+                    continue
                 page = doc.get("source_page")
                 label = source.title() + (f" p.{page}" if page else "")
                 label += " / " + (doc.get("review_status") or "unverified")
-                self.paragraph(f"{label}  |  {item[source + '_value'] or 'Missing'}")
+                self.paragraph(f"{label}  |  {item[source + '_value'] or 'Unavailable'}")
                 if doc.get("reviewed_value") is not None and doc["reviewed_value"] != doc.get("extracted_value"):
                     self.paragraph(f"Original extraction  |  {doc.get('extracted_value') or 'Missing'}")
             if evidence.get("dofe_reference") or item["reference_value"] is not None:
@@ -136,7 +139,8 @@ class CaseReportService:
             for d in case.documents
         ]
 
-        comparisons = [
+        legacy = obsolete(case)
+        comparisons = [] if legacy else [
             {
                 "compared_field": c.compared_field,
                 "offer_value": c.offer_value,
@@ -149,7 +153,7 @@ class CaseReportService:
             for c in case.comparisons
         ]
 
-        findings = [
+        findings = [] if legacy else [
             {
                 "id": f.id,
                 "finding_type": f.finding_type,
@@ -187,6 +191,7 @@ class CaseReportService:
                 "notes": case.notes,
             },
             "documents": docs,
+            **source_state(case), "requires_recalculation": legacy,
             "comparisons": comparisons,
             "findings": findings,
             "dofe_reference": case.selected_reference_snapshot,
@@ -229,7 +234,13 @@ class CaseReportService:
             if ref.get("historical"):
                 pdf.paragraph(f"Archived ad {ref['ad_id']} / Round {ref['master_lot_id']} / Skill {ref['skill_id']} / Agency {ref['agency_id']}")
                 pdf.paragraph("Historical evidence only. Ad IDs can change. Application availability is unconfirmed.")
-        pdf.heading("Reviewed terms")
+        if report["requires_recalculation"]:
+            pdf.paragraph("Saved comparison needs recalculation. Open Comparison and select Recalculate.")
+        elif report["mode"] in ("offer_only", "contract_only"):
+            pdf.paragraph("Comparison pending. Link a reference or upload the other employment document.")
+        elif report["mode"] == "review":
+            pdf.paragraph("Review extraction against the original document.")
+        pdf.heading(" / ".join(report["sources"]) or "Employment documents")
         pdf.terms(report["comparisons"])
         if not report["comparisons"]:
             pdf.paragraph("No comparisons generated yet.")

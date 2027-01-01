@@ -1,0 +1,9 @@
+[
+  {"lot":"987001","role":"Warehouse Helper","salary":"1200","currency":"AED","period":"monthly"},
+  {"lot":"987002","role":"Auto Mechanic","salary":"1800","currency":"AED","period":"monthly"},
+  {"lot":"987002","role":"Vehicle Painter","salary":"1450","currency":"AED","period":"monthly"},
+  {"lot":"987002","role":"Workshop Helper","salary":"1200","currency":"AED","period":"monthly"},
+  {"lot":"987003","role":"Warehouse Helper","salary":"150.00","currency":"BD","period":null},
+  {"lot":"987004","role":"Warehouse Helper","salary":"1000","currency":"AED","period":"monthly"},
+  {"lot":"987005","role":"Warehouse Helper","salary":"1200","currency":"AED","period":"monthly","unchecked":true}
+]

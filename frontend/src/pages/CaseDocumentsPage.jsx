@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { LotReview } from '../components/LotReview';
+import { useI18n } from '../context/I18nContext';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { Bot, Download, Eye, FileText, Trash2, UploadCloud } from 'lucide-react';
 import { apiRequest, buildAuthorizedFileUrl } from '../api/client';
@@ -8,6 +10,7 @@ import { StatusBadge } from '../components/StatusBadge';
 export function CaseDocumentsPage() {
   const { caseId } = useParams();
   const { fail } = useOutletContext();
+  const ne = useI18n().lang === 'ne';
   const [ready, setReady] = useState(false);
   const [docs, setDocs] = useState([]);
   const [docType, setDocType] = useState('offer_letter');
@@ -17,16 +20,24 @@ export function CaseDocumentsPage() {
   const [summaryModal, setSummaryModal] = useState(null);
   const [summarizingId, setSummarizingId] = useState(null);
 
+  const request = useRef(null);
   const loadDocs = async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const res = await apiRequest(`/cases/${caseId}/documents`);
+      const res = await apiRequest(`/cases/${caseId}/documents`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setDocs(res);
       setReady(true);
-    } catch (err) { fail(err); }
+    } catch (err) { if (!controller.signal.aborted) fail(err); }
   };
 
   useEffect(() => {
+    setReady(false);
+    setDocs([]);
     loadDocs();
+    return () => request.current?.abort();
   }, [caseId]);
 
   // Poll automatically while any document is queued or processing
@@ -41,6 +52,7 @@ export function CaseDocumentsPage() {
     e.preventDefault();
     if (!file) return;
     setError('');
+    const form = e.currentTarget;
     setUploading(true);
     try {
       const formData = new FormData();
@@ -50,6 +62,7 @@ export function CaseDocumentsPage() {
         method: 'POST',
         body: formData,
       });
+      form.querySelector('input[type=file]').value = '';
       setFile(null);
       await loadDocs();
     } catch (err) {
@@ -81,43 +94,44 @@ export function CaseDocumentsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-[#10263A]">Case Documents</h1>
+        <h1 className="text-2xl font-bold text-[#10263A]">{ne ? 'केसका कागजात' : 'Case Documents'}</h1>
         <Link
           to={`/cases/${caseId}/extraction`}
           className="px-4 py-2 rounded-xl bg-[#EAF7F4] text-[#086467] text-sm font-semibold hover:bg-[#087F83] hover:text-white transition-colors"
         >
-          Proceed to Extraction Review →
+          {ne ? 'निकालिएका विवरण जाँच्नुहोस् →' : 'Proceed to Extraction Review →'}
         </Link>
       </div>
 
       <CaseSubNav caseId={caseId} />
 
       <form onSubmit={handleUpload} className="bg-white rounded-2xl border border-[#E1E8ED] p-6 space-y-4 shadow-sm">
-        <h2 className="text-lg font-bold text-[#10263A]">Upload Employment Document</h2>
+        <h2 className="text-lg font-bold text-[#10263A]">{ne ? 'रोजगारीको कागजात अपलोड गर्नुहोस्' : 'Upload Employment Document'}</h2>
+        <p className="text-sm text-slate-600">{ne ? 'अफर पत्र, करारपत्र वा दुवै अपलोड गर्नुहोस्। द्रव्यले सर्तहरू निकाल्छ र लट नम्बर भेटिएमा DOFE अभिलेख खोज्छ।' : 'Upload an offer letter, an employment contract, or both. Dravya extracts employment terms and searches stored DOFE records when it detects a lot number.'}</p>
         <p className="text-xs text-[#64748B]">
-          Accepted formats: PDF, PNG, JPG, WEBP (max 15 MB). Files are stored privately outside the public web root.
+          {ne ? 'PDF, PNG, JPG वा WEBP (बढीमा १५ MB)। फाइल निजी रूपमा राखिन्छ।' : 'Accepted formats: PDF, PNG, JPG, WEBP (max 15 MB). Files are stored privately outside the public web root.'}
         </p>
         {error && <div className="p-3 rounded-lg bg-[#FEF2F2] text-[#C44848] text-sm">{error}</div>}
-        <div className="grid sm:grid-cols-3 gap-4 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end [&>div]:min-w-0">
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Document Type</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{ne ? 'कागजातको प्रकार' : 'Document Type'}</label>
             <select
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E1E8ED] bg-white text-sm"
             >
-              <option value="offer_letter">Offer Letter</option>
-              <option value="contract">Employment Contract</option>
-              <option value="other">Other Supporting Document</option>
+              <option value="offer_letter">{ne ? 'अफर पत्र' : 'Offer Letter'}</option>
+              <option value="contract">{ne ? 'रोजगार करारपत्र' : 'Employment Contract'}</option>
+              <option value="other">{ne ? 'अन्य सहायक कागजात' : 'Other Supporting Document'}</option>
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-[#10263A] mb-1">Select File</label>
+            <label className="block text-sm font-medium text-[#10263A] mb-1">{ne ? 'फाइल छान्नुहोस्' : 'Select File'}</label>
             <input
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
-              className="w-full text-sm text-[#64748B] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#EAF7F4] file:text-[#086467] file:font-semibold"
+              className="w-full min-w-0 max-w-full text-sm text-[#64748B] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#EAF7F4] file:text-[#086467] file:font-semibold"
             />
           </div>
           <button
@@ -126,20 +140,21 @@ export function CaseDocumentsPage() {
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#087F83] hover:bg-[#086467] text-white text-sm font-semibold disabled:opacity-50"
           >
             <UploadCloud className="w-4 h-4" />
-            <span>{uploading ? 'Uploading...' : 'Upload & Process'}</span>
+            <span>{uploading ? (ne ? 'अपलोड हुँदै छ…' : 'Uploading...') : (ne ? 'अपलोड गरेर पढ्नुहोस्' : 'Upload & Process')}</span>
           </button>
         </div>
       </form>
+      <LotReview caseId={caseId} revision={docs.map(d => d.id + d.processing_status).join()} />
 
       <div className="bg-white rounded-2xl border border-[#E1E8ED] divide-y divide-[#E1E8ED] shadow-sm">
         {docs.length === 0 ? (
           <div className="p-8 text-center text-[#64748B]">
-            No documents uploaded for this case yet. Upload your Offer Letter and Employment Contract above.
+            {ne ? 'पहिलो कागजात थप्नुहोस्।' : 'Upload your first employment document above.'}
           </div>
         ) : (
           docs.map((d) => (
             <div key={d.id} className="p-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
+              <div className="flex min-w-0 items-start gap-3 [overflow-wrap:anywhere]">
                 <div className="w-10 h-10 rounded-xl bg-[#EAF7F4] text-[#087F83] flex items-center justify-center shrink-0">
                   <FileText className="w-5 h-5" />
                 </div>
@@ -150,7 +165,7 @@ export function CaseDocumentsPage() {
                     {d.ocr_engine || 'pending'}
                   </div>
                   {d.extraction_error && (
-                    <div className="text-xs text-[#B76A18] mt-1">{d.extraction_error}</div>
+                    <div className="text-xs text-[#B76A18] mt-1">{ne && d.extraction_error.includes('nep.traineddata') ? 'नेपाली अक्षर पढ्न nep.traineddata चाहिन्छ।' : d.extraction_error}</div>
                   )}
                 </div>
               </div>
@@ -162,13 +177,13 @@ export function CaseDocumentsPage() {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E1E8ED] text-xs font-semibold text-[#10263A] hover:bg-[#F7F9FB]"
                 >
-                  <Eye className="w-3.5 h-3.5" /> Preview
+                  <Eye className="w-3.5 h-3.5" /> {ne ? 'हेर्नुहोस्' : 'Preview'}
                 </a>
                 <a
                   href={buildAuthorizedFileUrl(`/documents/${d.id}/download`)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E1E8ED] text-xs font-semibold text-[#10263A] hover:bg-[#F7F9FB]"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download
+                  <Download className="w-3.5 h-3.5" /> {ne ? 'डाउनलोड' : 'Download'}
                 </a>
                 <button
                   type="button"

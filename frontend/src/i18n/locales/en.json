@@ -340,7 +340,7 @@
       {
         "key": "verify",
         "title": "Verify My Documents",
-        "desc": "Upload an offer letter and employment contract.",
+        "desc": "Upload an offer letter, contract or both.",
         "cta": "Start New Verification",
         "to": "/cases/create"
       },
@@ -384,7 +384,7 @@
     "reviewBtn": "Review Extracted Information",
     "nextStepsTitle": "What Should I Do Next?",
     "nextSteps": [
-      { "step": "Step 1", "text": "Upload your offer letter and contract." },
+      { "step": "Step 1", "text": "Upload an offer letter, contract or both." },
       { "step": "Step 2", "text": "Review extracted information and compare employment conditions." },
       { "step": "Step 3", "text": "Check differences, view official references and ask questions." }
     ],
@@ -408,6 +408,9 @@
     }
   },
   "outcomes": {
+    "pending": "Comparison pending",
+    "reference_unavailable": "Reference unavailable",
+    "unavailable": "Unavailable",
     "match": "Match",
     "difference": "Difference",
     "missing_from_offer": "Missing from Offer",

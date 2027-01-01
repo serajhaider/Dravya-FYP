@@ -1,0 +1,126 @@
+{
+  "351792": {
+    "status": "incomplete",
+    "roles": [],
+    "unverified": [
+      "AUTO ELECTRICIAN",
+      "Auto Mechanic"
+    ]
+  },
+  "319380": {
+    "status": "ok",
+    "roles": [
+      "Cleaners (Male)",
+      "Kitchen Helper",
+      "Light Driver"
+    ],
+    "unverified": []
+  },
+  "343793": {
+    "status": "ok",
+    "roles": [
+      "Brick Layer",
+      "Building Demolish Labor",
+      "DEMOLITION OF BUILDING LABOUR",
+      "House Builder",
+      "Painter"
+    ],
+    "unverified": []
+  },
+  "349642": {
+    "status": "partial",
+    "roles": [
+      "Analyst - Table Games",
+      "Attendant - Card Room",
+      "AV Technician",
+      "Bell Attendant",
+      "Building Technician",
+      "Cabana Attendant",
+      "Chef de Partie",
+      "chef de partie (foreign food cook)",
+      "Clerk- EGM Operation",
+      "Commis 1",
+      "Commis 3",
+      "Coordinator",
+      "Front Office Agent",
+      "Front Ofifce Greeter",
+      "Gaming Porter",
+      "GUEST ROOM ATTENDAT",
+      "Head Butler",
+      "HOUSE KEEPING PERSONNEL",
+      "Housekeeping Supervisor",
+      "Kids club Attendent",
+      "Life Guard",
+      "Linen Attendants",
+      "Mechanical Technician",
+      "Officer,Security Concierge",
+      "Operator- Race & Sports",
+      "Public Area Operator- Status Board",
+      "Rooms Contoller",
+      "Runner- Butler Services",
+      "Seamer- Uniform Control",
+      "Senior Analyst",
+      "Senior Facilities Technician",
+      "Senior Technician - AV",
+      "Senior Technician - BMS & ELV",
+      "Senior Technician - GRMS",
+      "STORE TECHNICIAN",
+      "Supervisor- Uniform Control",
+      "Tailor",
+      "UNIFORM ATTENDANT",
+      "Writer- Race & Sports"
+    ],
+    "unverified": [
+      "Attendant - EGM Operation",
+      "chef de partie (pastry)",
+      "Commis 2",
+      "Demi Chef De Partie",
+      "F&B Attendant",
+      "Front Office Supervisor",
+      "Housekeeping Operator- Status Board",
+      "Laundry Attendant",
+      "PUBLIC AREA ATTENDANT",
+      "Public Area Supervisor",
+      "Representative - Wynn Rewards",
+      "Senior Steward",
+      "Shoe Shine Attendant",
+      "SPA Attendant",
+      "STEWARD",
+      "Supervisor- Gaming Marketing Services",
+      "Telemarketer- Gaming Marketing Services",
+      "Valet Runner"
+    ]
+  },
+  "000000": {
+    "status": "unknown",
+    "roles": [],
+    "unverified": []
+  },
+  "public": {
+    "interviews": [
+      38,
+      119,
+      "2027-01-01T18:13:58.925881+05:45"
+    ],
+    "interviews_recent": [
+      0,
+      0,
+      "2027-01-01T18:13:59.103022+05:45"
+    ],
+    "interviews_added_today": [
+      0,
+      0,
+      "2027-01-01T18:13:59.230081+05:45"
+    ],
+    "interviews_today": [
+      0,
+      0,
+      "2027-01-01T18:13:59.351708+05:45"
+    ],
+    "interviews_tomorrow": [
+      2,
+      2,
+      "2027-01-01T18:13:59.487135+05:45"
+    ]
+  }
+}

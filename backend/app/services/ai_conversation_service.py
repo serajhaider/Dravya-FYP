@@ -369,6 +369,7 @@ def _exact_role_answer(prompt, lot, language, db):
     if not jobs:
         reasons = {
             "unknown": ("No stored evidence for this lot.", "यो लटको प्रमाण भेटिएन।"),
+            "incomplete": ("Stored listing found. Identity evidence is incomplete.", "अभिलेख भेटियो। प्रमाण अपुग छ।"),
             "conflict": ("Conflicting or incomplete identity. Verify the original advertisement.", "विवरण मिलेन। मूल विज्ञापन जाँच्नुहोस्।"),
         }
         reason = reasons.get(found["status"], ("Source unavailable. Try again.", "स्रोत उपलब्ध छैन। फेरि प्रयास गर्नुहोस्।"))
@@ -398,13 +399,45 @@ def _case_answer(db, user, case_id, prompt, language):
         salary = False
     housing = re.search(r"accommodation|housing|lodging|आवास|बसोबास", prompt)
     findings = re.search(r"\b(?:findings?|discrepancies|risks?|differences|mismatches)\b|जोखिम|भिन्नता", prompt)
-    if not any((fees, salary, housing, findings)):
+    reference_question = re.search(r"dofe|government record|job role|only uploaded|what can i verify|लट|सरकारी|पद छान|मात्र", prompt)
+    if not any((fees, salary, housing, findings, reference_question)):
         return None
     if not case_id:
         return {"content": "पहिला आफ्नो केस छान्नुहोस्।" if ne else "Select a verification case first.", "citations": []}
     case = VerificationCaseService.get_owned_case(db, case_id, user, allow_admin=False)
+    from app.services.comparison_service import source_state, obsolete
+    if obsolete(case):
+        return {"content": "फेरि तुलना गर्नुहोस्।" if ne else "Open Comparison and recalculate this saved case.", "citations": []}
     rows = {x.compared_field: x for x in case.comparisons if not x.is_outdated}
     lines, citations = [], []
+    state = source_state(case)
+    ref = case.selected_reference_snapshot
+    if state["mode"] != "compare":
+        lines.append(("उपलब्ध स्रोत " if ne else "Available sources · ") + (", ".join(state["sources"]) or "—"))
+        lines.append("मूल कागजात जाँच्नुहोस्।" if ne else "Check the original and review extracted terms.")
+        if not ref:
+            lines.append("DOFE जोड्नुहोस् वा अर्को कागजात थप्नुहोस्।" if ne else "Link a DOFE role or upload the other document to compare.")
+    if reference_question:
+        if not ref:
+            lines.append("DOFE जोडिएको छैन।" if ne else "DOFE reference not linked. Confirm a role first.")
+        else:
+            lines.append(f"DOFE #{case.dofe_lot_no} · {_clean_public_text(ref.get('skill_name'))} · {ref.get('retrieved_at') or '—'}")
+            lines.append("आवेदन खुला भएको पुष्टि छैन।" if ne else "Stored evidence only. Application availability is unconfirmed.")
+            for source in ("Offer", "Contract"):
+                pair = source + " / DOFE"
+                if source not in state["sources"]:
+                    continue
+                for outcome, label in (("match", "Match"), ("difference", "Difference"),
+                                       ("needs_review", "Needs review"), ("unavailable", "Unavailable in document")):
+                    terms = [key.replace("_", " ") for key, row in rows.items()
+                             if row.reference_value is not None
+                             and (row.calculation_details or {}).get("pairs", {}).get(pair) == outcome]
+                    if terms:
+                        lines.append(f"{pair} · {label} · " + ", ".join(terms))
+            missing = [k.replace("_", " ") for k, row in rows.items() if row.reference_value is None]
+            if missing:
+                lines.append(("DOFE मा उपलब्ध छैन · " if ne else "Unavailable in DOFE · ") + ", ".join(missing))
+
     if not rows and salary and not (fees or findings or housing or _contract_salary_request(prompt)):
         return None  # No document result. Respect the existing consent and provider fallback.
     if findings:
@@ -412,7 +445,7 @@ def _case_answer(db, user, case_id, prompt, language):
                      f"{sum(x.outcome == 'match' for x in rows.values())} " + ("मिलान" if ne else "matches"))
     for key, wanted in (("salary", salary), ("accommodation", housing), ("recruitment_charges", fees)):
         row = rows.get(key)
-        if not wanted and not (findings and row and row.outcome != "match"):
+        if not wanted and not (findings and row and row.outcome not in ("match", "pending", "reference_unavailable", "insufficient_information")):
             continue
         evidence = (row.calculation_details or {}).get("evidence") if row else None
         if not evidence:
@@ -425,20 +458,22 @@ def _case_answer(db, user, case_id, prompt, language):
         lines.append(name)
         complete = True
         for source, label in (("offer", "अफर" if ne else "Offer"), ("contract", "करार" if ne else "Contract")):
-            doc = evidence.get(source + "_document") or {}
+            doc = evidence.get(source + "_document")
+            if not doc:
+                continue
             value = doc.get("reviewed_value")
-            if not value and doc.get("extracted_value"):
+            if value is None and doc.get("extracted_value"):
                 complete = False
                 value = "समीक्षा बाँकी" if ne else "Review required"
             page = doc.get("source_page")
             citation = f"{label} p.{page}" if page else label
-            lines.append(f"{citation} · {_clean_public_text(value) if value else ('उल्लेख छैन' if ne else 'Missing')}")
+            lines.append(f"{citation} · {_clean_public_text(value) if value else ('उपलब्ध छैन' if ne else 'Unavailable')}")
             if doc.get("document_id"):
                 citations.append({"type": "document", "id": doc["document_id"], "page": page, "label": citation})
         if row.reference_value is not None:
             ref = case.selected_reference_snapshot or {}
             lines.append(f"DOFE #{case.dofe_lot_no} · {ref.get('skill_name')} · {_clean_public_text(row.reference_value)}")
-        if complete and row.calculation_details.get("reason"):
+        if (complete or row.outcome in ("needs_review", "difference", "reference_unavailable")) and row.calculation_details.get("reason"):
             lines.append(row.calculation_details["reason"])
     if fees or findings:
         risks = RecruitmentPaymentService.get_summary(db, case)["risks"]
@@ -481,7 +516,7 @@ def _structured_reply(
         return {"content": "सही केस छान्नुहोस्।" if language == "ne" else "Select the correct case before asking.", "citations": []}
     if conversation.mode == "case" or _private_case_request(prompt) or _contract_salary_request(prompt) or re.search(
             r"\bmy (?:fees?|accommodation|payments?|findings)\b|मेरो (?:शुल्क|आवास)", lowered):
-        answer = _case_answer(db, user, conversation.case_id, lowered, language)
+        answer = None if re.search(r"interview|अन्तर्वार्ता|how many.*(?:jobs|lots)", lowered) else _case_answer(db, user, conversation.case_id, lowered, language)
         if answer:
             return answer
     if _private_case_request(prompt):

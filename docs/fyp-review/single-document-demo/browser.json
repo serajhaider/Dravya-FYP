@@ -1,0 +1,39 @@
+{
+  "browser": "159.0.8154.113",
+  "desktop": "1366x950",
+  "mobile": "360x800",
+  "screens": [
+    "offer-detection",
+    "salary-match",
+    "unknown-lot",
+    "incomplete-listing",
+    "offer-only",
+    "contract-only",
+    "role-selection",
+    "salary-difference",
+    "three-sources",
+    "findings",
+    "report-web",
+    "mobile-en",
+    "mobile-ne",
+    "mobile-comparison"
+  ],
+  "overflow": 0,
+  "errors": [],
+  "checked": [
+    "upload",
+    "refresh before confirmation",
+    "explicit confirmation",
+    "salary match",
+    "unknown lot",
+    "correction",
+    "continue without linking",
+    "incomplete identity blocked",
+    "manual role confirmation",
+    "multiple roles",
+    "findings",
+    "report",
+    "T37 EN and NE",
+    "T38 mobile"
+  ]
+}

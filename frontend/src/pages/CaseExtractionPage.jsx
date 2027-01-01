@@ -1,3 +1,4 @@
+import { LotReview } from '../components/LotReview';
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Check, Edit3, Save } from 'lucide-react';
@@ -69,6 +70,7 @@ export function CaseExtractionPage() {
       </div>
 
       <CaseSubNav caseId={caseId} />
+      {!loading && <LotReview caseId={caseId} />}
 
       {loading ? (
         <div className="text-[#64748B]">Loading extracted fields...</div>
@@ -124,7 +126,7 @@ export function CaseExtractionPage() {
                             <div className="text-sm text-[#182532] font-medium">
                               {activeVal || <span className="text-[#64748B] italic">Not detected</span>}
                             </div>
-                            {cond.user_reviewed_value && cond.extracted_value && cond.user_reviewed_value !== cond.extracted_value && (
+                            {cond.user_reviewed_value != null && cond.extracted_value && cond.user_reviewed_value !== cond.extracted_value && (
                               <div className="text-[11px] text-[#64748B]">
                                 Original extracted: {cond.extracted_value}
                               </div>

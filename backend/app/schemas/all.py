@@ -112,6 +112,7 @@ class CaseUpdateRequest(BaseModel):
 
 
 class LinkDofeReferenceRequest(BaseModel):
+    previous_job_key: Optional[str] = Field(None, max_length=200)
     lot_no: str = Field(..., min_length=1, max_length=80)
     job_key: str = Field(..., min_length=1, max_length=200)
 

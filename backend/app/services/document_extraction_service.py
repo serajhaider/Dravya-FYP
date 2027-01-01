@@ -14,6 +14,7 @@ from app.models.case import VerificationCase
 from app.models.document import Document, ExtractedCondition
 from app.models.user import User
 from app.services.case_service import VerificationCaseService
+from app.services.lot_detection import record_detection
 from app.services.ocr_service import OcrService
 
 ALLOWED_MIME_TYPES = {
@@ -45,7 +46,7 @@ FIELD_PATTERNS: dict[str, list[re.Pattern[str]]] = {
         re.compile(r"(?:job\s*(?:title|position|role)|position|designation|trade|occupation|पद)\s*[:\-–]\s*([^\n\r;]{2,100})", re.I),
     ],
     "salary": [
-        re.compile(r"(?:basic\s*salary|monthly\s*salary|salary|basic\s*pay|remuneration|wage|मासिक\s*तलब|तलब)\s*[:\-–]\s*([^\n\r;]{2,80})", re.I),
+        re.compile(r"(?:basic\s*salary|total\s*salary|gross\s*salary|monthly\s*salary|salary|basic\s*pay|remuneration|wage|मासिक\s*तलब|तलब)\s*[:\-–]\s*([^\n\r;]{2,80})", re.I),
     ],
     "working_hours": [
         re.compile(r"(?:working\s*hours|work\s*hours|duty\s*hours|hours\s*per\s*day|काम\s*गर्ने\s*समय)\s*[:\-–]\s*([^\n\r;]{2,80})", re.I),
@@ -245,7 +246,8 @@ class DocumentService:
         )
         if case.status == "draft":
             case.status = "in_review"
-        db.commit()
+        from app.services.comparison_service import ComparisonService
+        ComparisonService.recalculate_case_comparisons(db, case)
         db.refresh(doc)
         return doc
 
@@ -283,20 +285,25 @@ def run_document_processing_job(document_id: int) -> None:
     """Background worker task that extracts text, runs OCR if needed, and populates ExtractedCondition rows."""
     db = SessionLocal()
     try:
-        doc = db.get(Document, document_id)
-        if not doc:
+        doc = db.query(Document).filter_by(id=document_id).with_for_update().first()
+        if not doc or doc.processing_status not in ("queued", "uploaded"):
             return
+        path, mime = Path(doc.storage_path), doc.mime_type
         doc.processing_status = "processing"
         doc.extraction_status = "processing"
         db.commit()
 
-        result = OcrService.extract_text_from_file(Path(doc.storage_path), doc.mime_type)
+        result = OcrService.extract_text_from_file(path, mime)
+        doc = db.get(Document, document_id)
+        if not doc or doc.processing_status != "processing":
+            return
+        from app.services.comparison_service import ComparisonService
         if not result.get("success"):
             doc.processing_status = "failed"
             doc.extraction_status = "failed"
             doc.ocr_engine = result.get("ocr_engine")
-            doc.extraction_error = result.get("error") or "Extraction failed."
-            db.commit()
+            doc.extraction_error = "Extraction failed. Review the original and retry."
+            ComparisonService.recalculate_case_comparisons(db, doc.case)
             return
 
         doc.extracted_text = result.get("full_text") or ""
@@ -311,6 +318,7 @@ def run_document_processing_job(document_id: int) -> None:
         for item in extracted_items:
             db.add(ExtractedCondition(document_id=doc.id, **item))
 
+        record_detection(db, doc, result.get("pages") or [])
         doc.processing_status = "review_required"
         doc.extraction_status = "completed"
         VerificationCaseService.log_activity(
@@ -322,19 +330,19 @@ def run_document_processing_job(document_id: int) -> None:
         )
         db.flush()
 
-        # Recalculate comparisons automatically after new extraction
-        from app.services.comparison_service import ComparisonService
-
         case = db.get(VerificationCase, doc.case_id)
         if case:
             ComparisonService.recalculate_case_comparisons(db, case)
     except Exception:
         db.rollback()
         doc = db.get(Document, document_id)
-        if doc:
+        if doc and doc.processing_status == "processing":
             doc.processing_status = "failed"
             doc.extraction_status = "failed"
             doc.extraction_error = "Document processing failed. Review the file and retry."
             db.commit()
+            # A parser failure must also refresh any other usable source.
+            from app.services.comparison_service import ComparisonService
+            ComparisonService.recalculate_case_comparisons(db, doc.case)
     finally:
         db.close()

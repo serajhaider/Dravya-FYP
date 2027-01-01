@@ -1,3 +1,4 @@
+import { Listing } from '../components/LotReview';
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Search } from 'lucide-react';
@@ -60,10 +61,11 @@ export function CaseReferencesPage() {
             invalid: ne ? 'लट नम्बर अङ्कमा लेख्नुहोस्।' : 'Enter a numeric lot number.',
             unknown: ne ? 'यो लट भेटिएन।' : 'Unknown lot in stored DOFE records.',
             conflict: ne ? 'परिचय पुष्टि भएन।' : 'Identity is conflicting or unverified. Linking is disabled.',
-            partial: ne ? 'अपुष्ट पद लुकाइएको छ।' : 'Some roles lack consistent evidence and are hidden.',
+            incomplete: ne ? 'अभिलेख भेटियो। प्रमाण अपुग छ।' : 'Stored listing found. Identity evidence is incomplete.',
+            partial: ne ? 'अपुष्ट पद छान्न सकिँदैन।' : 'Roles with incomplete evidence cannot be selected.',
           };
           setMsg(notices[res.status] || (!jobs.length ? (ne ? 'देश मिलेन।' : 'No matching country.') : ''));
-          setResults({ db_available: true, items: jobs.map(job => ({ ...job, jobs: [job] })) });
+          setResults({ db_available: true, listings: res.listings, items: jobs.map(job => ({ ...job, jobs: [job] })) });
         }).catch(err => { if (!controller.signal.aborted) setMsg(err.message); });
       return () => controller.abort();
     }
@@ -79,7 +81,7 @@ export function CaseReferencesPage() {
     try {
       await apiRequest(`/cases/${caseId}/reference`, {
         method: jobKey ? 'POST' : 'DELETE',
-        body: jobKey ? JSON.stringify({ lot_no: lotNo, job_key: jobKey }) : undefined,
+        body: jobKey ? JSON.stringify({ lot_no: lotNo, job_key: jobKey, previous_job_key: caseData?.selected_reference_snapshot?.job_key ?? null }) : undefined,
       });
       select(null);
       setMsg(!jobKey ? (ne ? "हटाइयो" : "Reference removed.") : ne ? 'पद जोडियो र तुलना अद्यावधिक भयो।' : 'Linked DOFE role and updated the comparison.');
@@ -146,6 +148,7 @@ export function CaseReferencesPage() {
 
       {results?.search_type === 'interviews' && <p className="text-sm text-slate-600">{ne ? 'पद जाँच्न लट नम्बर खोज्नुहोस्।' : 'Interview schedules only. Enter the exact lot number to check role evidence.'}</p>}
       {results?.total === 0 && <p role="status">{ne ? 'मिल्ने आगामी अन्तर्वार्ता छैनन्।' : 'No upcoming interviews match this search.'}</p>}
+      {results?.listings?.map((role,i) => <Listing role={role} key={i} />)}
       {results?.items?.map((lot) => (
         <div key={lot.job_key || lot.lot_no} className="bg-white rounded-2xl border border-[#E1E8ED] p-5 space-y-3 shadow-sm">
           <div className="flex flex-wrap justify-between gap-2">

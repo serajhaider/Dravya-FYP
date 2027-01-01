@@ -73,10 +73,13 @@ class OcrService:
 
         pages_output: list[dict[str, Any]] = []
         used_ocr = False
+        attempted = False
 
         for idx, page in enumerate(reader.pages, start=1):
             text = (page.extract_text() or "").strip()
+            method = "pypdf"
             if not text and tesseract_cmd:
+                attempted = True
                 # Attempt OCR on embedded page images for scanned PDFs
                 ocr_chunks = []
                 try:
@@ -90,9 +93,10 @@ class OcrService:
                     pass
                 if ocr_chunks:
                     text = "\n".join(ocr_chunks)
+                    method = "tesseract"
                     used_ocr = True
 
-            pages_output.append({"page": idx, "text": text})
+            pages_output.append({"page": idx, "text": text, "method": method})
 
         full_text = "\n\n".join(p["text"] for p in pages_output if p["text"]).strip()
         engine = "pypdf+tesseract" if used_ocr else "pypdf"
@@ -118,6 +122,8 @@ class OcrService:
             "full_text": full_text,
             "page_count": len(reader.pages),
             "ocr_engine": engine,
+            "warning": ("Some pages could not be read. Review the original." if any(not p["text"] for p in pages_output)
+                        else "Nepali OCR requires nep.traineddata." if attempted and "nep" not in OcrService._available_langs(tesseract_cmd) else None),
             "error": None,
         }
 
@@ -142,6 +148,8 @@ class OcrService:
                 "full_text": text,
                 "page_count": 1,
                 "ocr_engine": f"tesseract ({langs})",
+                "warning": ("No readable text. Review the original." if not text else
+                            "Nepali OCR requires nep.traineddata." if langs == "eng" else None),
                 "error": None,
             }
         except Exception as exc:

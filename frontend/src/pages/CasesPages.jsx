@@ -1,3 +1,4 @@
+import { SourceNote } from '../components/LotReview';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, FileText, PlusCircle, RotateCcw, Save, Search } from 'lucide-react';
@@ -436,6 +437,7 @@ export function CaseOverviewPage() {
       </div>
 
       <CaseSubNav caseId={caseId} />
+      <SourceNote data={data.comparison_state} />
 
       <div className="grid lg:grid-cols-12 gap-6">
         <form onSubmit={handleSave} className="lg:col-span-7 bg-white rounded-2xl border border-[#E1E8ED] p-6 space-y-4 shadow-sm">
@@ -549,7 +551,7 @@ export function MyDocumentsPage() {
       <h1 className="text-2xl font-bold text-[#10263A]">My Documents</h1>
       {docs.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E1E8ED] p-8 text-[#64748B]">
-          No documents uploaded yet. Open a verification case to upload your offer letter and contract.
+          No documents uploaded yet. Open a verification case to upload an offer letter, contract or both.
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-[#E1E8ED] divide-y divide-[#E1E8ED]">

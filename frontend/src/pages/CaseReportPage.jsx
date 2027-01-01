@@ -1,3 +1,4 @@
+import { SourceNote } from '../components/LotReview';
 import { FeeReview } from '../components/FeeReview';
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -41,6 +42,7 @@ export function CaseReportPage() {
       </div>
 
       <CaseSubNav caseId={caseId} />
+      <SourceNote data={report} />
 
       <div className="bg-white rounded-2xl border border-[#E1E8ED] p-6 sm:p-8 space-y-6 shadow-sm">
         <div className="p-4 rounded-xl bg-[#FFF7ED] border border-[#B76A18]/30 text-xs text-[#B76A18] leading-relaxed">
@@ -64,9 +66,9 @@ export function CaseReportPage() {
               <thead>
                 <tr className="border-b border-[#E1E8ED] text-xs uppercase text-[#64748B]">
                   <th className="py-2">{ne ? 'सर्त' : 'Condition'}</th>
-                  <th className="py-2">{ne ? 'अफर' : 'Offer'}</th>
-                  <th className="py-2">{ne ? 'करार' : 'Contract'}</th>
-                  <th className="py-2">DOFE</th>
+                  {report.sources?.includes('Offer') && <th className="py-2">{ne ? 'अफर' : 'Offer'}</th>}
+                  {report.sources?.includes('Contract') && <th className="py-2">{ne ? 'करार' : 'Contract'}</th>}
+                  {report.sources?.includes('DOFE') && <th className="py-2">DOFE</th>}
                   <th className="py-2">{ne ? 'नतिजा' : 'Outcome'}</th>
                 </tr>
               </thead>
@@ -74,9 +76,9 @@ export function CaseReportPage() {
                 {report.comparisons.map((c, idx) => (
                   <tr key={idx}>
                     <td className="py-2 font-medium">{t.fields[c.compared_field] || c.compared_field}</td>
-                    <td className="py-2">{c.offer_value || 'Missing'}</td>
-                    <td className="py-2">{c.contract_value || 'Missing'}</td>
-                    <td className="py-2">{c.reference_value || '—'}</td>
+                  {report.sources?.includes('Offer') && <td className="py-2">{c.offer_value || (ne ? 'उपलब्ध छैन' : 'Unavailable')}</td>}
+                  {report.sources?.includes('Contract') && <td className="py-2">{c.contract_value || (ne ? 'उपलब्ध छैन' : 'Unavailable')}</td>}
+                  {report.sources?.includes('DOFE') && <td className="py-2">{c.reference_value || '—'}</td>}
                     <td className="py-2"><StatusBadge status={c.outcome} /></td>
                   </tr>
                 ))}

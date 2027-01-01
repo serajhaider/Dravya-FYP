@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.models.case import CaseActivity, VerificationCase
 from app.models.comparison import Comparison, Finding
-from app.models.document import Document, ExtractedCondition
+from app.models.document import Document
+from app.services.lot_detection import active_documents
 from app.models.operations import VerificationChecklistItem
 from app.models.user import User
 from app.services.case_reference import lookup_roles
@@ -182,6 +183,7 @@ class VerificationCaseService:
                 raise HTTPException(409, "Role evidence changed or conflicts. Search and confirm again.")
         else:
             selected_job = cls._current_reference(dofe_db, lot_no, job_key)
+        previous = case.selected_reference_snapshot
         case.dofe_lot_no = lot_no
         case.selected_reference_job_key = job_key
         case.selected_reference_snapshot = selected_job
@@ -190,6 +192,7 @@ class VerificationCaseService:
             case_id=case.id,
             user_id=user.id,
             action="case.dofe_linked",
+            metadata={"previous": previous, "selected": selected_job},
             description=f"Linked DOFE lot {lot_no} ({selected_job.get('skill_name', 'selected position')}).",
         )
         db.flush()  # Commit the selection together with the comparisons.
@@ -214,7 +217,7 @@ class VerificationCaseService:
             if c.status == "archived":
                 continue
             doc_types = {d.document_type for d in c.documents}
-            if "offer_letter" not in doc_types or "contract" not in doc_types:
+            if not doc_types.intersection({"offer_letter", "contract"}):
                 recommendations.append(
                     {
                         "case_id": c.id,
@@ -226,13 +229,12 @@ class VerificationCaseService:
                 )
                 continue
 
-            pending_reviews = (
-                db.query(ExtractedCondition)
-                .join(Document, Document.id == ExtractedCondition.document_id)
-                .filter(Document.case_id == c.id, ExtractedCondition.review_status == "pending")
-                .count()
+            pending_reviews = any(
+                field.review_status == "pending" and field.field_name not in ("lot_occurrence", "dofe_lot")
+                for doc in active_documents(c).values()
+                for field in doc.extracted_conditions
             )
-            if pending_reviews > 0:
+            if pending_reviews:
                 recommendations.append(
                     {
                         "case_id": c.id,
@@ -248,7 +250,8 @@ class VerificationCaseService:
                 .filter(Finding.case_id == c.id, Finding.review_status == "pending")
                 .count()
             )
-            if pending_findings > 0:
+            from app.services.comparison_service import obsolete
+            if pending_findings > 0 and not obsolete(c):
                 recommendations.append(
                     {
                         "case_id": c.id,
