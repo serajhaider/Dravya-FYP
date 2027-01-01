@@ -81,6 +81,20 @@ export function AdminDofeMonitoringPage() {
         <div className="p-4 rounded-xl bg-[#FFF7ED] text-[#B76A18] text-sm">{dm.notice}</div>
       ) : (
         <>
+          <section className="rounded-2xl bg-white border p-5">
+            <h2 className="font-bold">Interview coverage</h2>
+            <p className="text-sm text-slate-600">A role groups a lot, job, employer and country. Each distinct listing ID at the latest timestamp counts as a target. Tied targets may be excluded from the worker queue. A new observation requires a fresh check. A match does not imply an upcoming interview or open applications.</p>
+            {dm.coverage ? <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+              {Object.entries(dm.coverage).map(([key,value]) => <div key={key}>
+                <dt className="capitalize text-xs text-slate-500">{({ roles: 'Distinct role identities', targets: 'Latest targets including ties', checked: 'Targets with a current check',
+                  matched: 'Current identity and schedule matches', unchecked: 'Unchecked targets including ties',
+                  conflicts: 'Current identity conflicts', check_events: 'All historical check events',
+                  attempts: 'All recorded attempts', failed_attempts: 'Recorded failed attempts',
+                  ambiguous_attempts: 'Recorded ambiguous attempts', tied_targets: 'Targets sharing a latest timestamp' })[key] || key.replaceAll('_',' ')}</dt>
+                <dd className="font-semibold">{value == null ? 'Not recorded' : String(value).replace('T',' ') + (key.endsWith('_percent') ? '%' : '')}</dd>
+              </div>)}
+            </dl> : <p>Coverage data unavailable</p>}
+          </section>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
             {Object.entries(dm.totals || {}).map(([tbl, cnt]) => (
               <div key={tbl} className="bg-white rounded-2xl border border-[#E1E8ED] p-4 shadow-sm">

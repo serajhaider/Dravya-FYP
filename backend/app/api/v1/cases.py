@@ -29,7 +29,7 @@ from app.services.comparison_service import ComparisonService, obsolete, source_
 from app.services.lot_detection import lot_value, suggestion, sync_lookup, record_detection
 from app.services.document_extraction_service import DocumentService, run_document_processing_job
 from app.services.payment_service import RecruitmentPaymentService
-from app.services.report_service import CaseReportService
+from app.services.report_service import CaseReportService, nepali_finding
 
 router = APIRouter(tags=["Worker Cases"])
 
@@ -173,7 +173,7 @@ def reopen_case(case_id: int, current_user: User = Depends(get_current_user), db
 @router.get("/cases/{case_id}/lot-review")
 def lot_review(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     case = VerificationCaseService.get_owned_case(db, case_id, current_user)
-    return suggestion(db, case)
+    return suggestion(db, case, fresh=True)
 
 
 @router.post("/cases/{case_id}/lot-review")
@@ -214,7 +214,7 @@ def link_dofe_reference(
 ):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
     db.refresh(c, with_for_update=True)
-    if "previous_job_key" in payload.model_fields_set and payload.previous_job_key != c.selected_reference_job_key:
+    if payload.previous_job_key != c.selected_reference_job_key:
         raise HTTPException(409, "The linked role has changed. Refresh the case before confirming.")
     updated = VerificationCaseService.link_dofe_reference(
         db=db,
@@ -448,7 +448,7 @@ def list_findings(case_id: int, current_user: User = Depends(get_current_user), 
             "comparison_id": f.comparison_id,
             "finding_type": f.finding_type,
             "title": f.title,
-            "description": f.description,
+            "description": f.description, "summary_ne": nepali_finding(f),
             "evidence_json": f.evidence_json,
             "review_status": f.review_status,
             "user_notes": f.user_notes,
@@ -478,7 +478,7 @@ def get_finding_detail(
         "case_id": c.id,
         "finding_type": f.finding_type,
         "title": f.title,
-        "description": f.description,
+        "description": f.description, "summary_ne": nepali_finding(f),
         "evidence_json": f.evidence_json,
         "review_status": f.review_status,
         "user_notes": f.user_notes,
@@ -526,15 +526,19 @@ def get_case_payments(case_id: int, current_user: User = Depends(get_current_use
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
     summary = RecruitmentPaymentService.get_summary(db, c)
     return {
+        "history": [{**event.metadata_json, "at": event.created_at.isoformat()}
+                    for event in c.activities if event.action == "payment.corrected" and event.metadata_json],
         "risks": summary["risks"],
         "count": summary["count"],
         "totals_by_currency": summary["totals_by_currency"],
         "with_receipt": summary["with_receipt"],
         "without_receipt": summary["without_receipt"],
+        "reference_charge": (c.selected_reference_snapshot or {}).get("service_charge"),
         "dofe_reference_charge_note": summary["dofe_reference_charge_note"],
         "items": [
             {
                 "id": p.id,
+                "amount_text": f"{p.amount:.2f}",
                 "amount": float(p.amount),
                 "currency": p.currency,
                 "payment_date": p.payment_date,
@@ -629,9 +633,9 @@ def get_case_report(case_id: int, current_user: User = Depends(get_current_user)
 
 
 @router.get("/cases/{case_id}/report/pdf")
-def download_case_report_pdf(case_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def download_case_report_pdf(case_id: int, language: str = "en", current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = VerificationCaseService.get_owned_case(db, case_id, current_user)
-    pdf_bytes = CaseReportService.generate_pdf_bytes(db, c)
+    pdf_bytes = CaseReportService.generate_pdf_bytes(db, c, language)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

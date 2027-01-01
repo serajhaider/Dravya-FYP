@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -14,6 +15,7 @@ class Settings(BaseSettings):
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     APP_NAME: str = "Dravya"
@@ -57,13 +59,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self):
-        if self.APP_ENV.lower() == "production":
+        if self.APP_ENV.strip().casefold() in {"production", "prod"}:
+            key = self.SECRET_KEY
+            normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
             if (
-                len(self.SECRET_KEY) < 32
-                or self.SECRET_KEY.startswith("dravya-dev-")
-                or "change-this" in self.SECRET_KEY.lower()
+                key != key.strip() or len(key) < 32 or len(set(key)) < 8
+                or normalized.startswith(("dravyadev", "example", "placeholder"))
+                or any(label in normalized for label in ("changethis", "changeme", "replaceme"))
             ):
-                raise ValueError("Production requires a unique SECRET_KEY of at least 32 characters.")
+                raise ValueError("Production requires an independently generated signing key.")
             if self.APP_DEBUG:
                 raise ValueError("APP_DEBUG must be false in production.")
         return self

@@ -1,6 +1,6 @@
 from typing import Generator
 
-from sqlalchemy import MetaData, create_engine, text
+from sqlalchemy import MetaData, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -39,6 +39,13 @@ dofe_engine = _make_engine(settings.effective_dofe_db_url)
 DofeSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=dofe_engine)
 
 
+@event.listens_for(dofe_engine, "begin")
+def _read_only_transaction(connection):
+    # Applies when retrying after rollback, too. Defer connecting until a query.
+    if connection.dialect.name == "postgresql":
+        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+
+
 def ensure_app_schema() -> None:
     """Create the isolated application schema in PostgreSQL if it does not exist."""
     if engine.dialect.name == "postgresql":
@@ -58,8 +65,6 @@ def get_dofe_db() -> Generator[Session, None, None]:
     """Yield a read-only database session for inspecting public.dofe_* tables."""
     db = DofeSessionLocal()
     try:
-        if dofe_engine.dialect.name == "postgresql":
-            db.execute(text("SET TRANSACTION READ ONLY"))
         yield db
     finally:
         db.close()

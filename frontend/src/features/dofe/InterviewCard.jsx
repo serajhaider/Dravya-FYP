@@ -257,6 +257,7 @@ function InterviewDialog({ selection, lot, lang, loading, error, close }) {
       </div>
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 sm:px-6">
         <p className="text-[13px] text-amber-900">{t.unconfirmed}</p>
+        <button type="button" onClick={close} className="text-teal font-semibold">{lang === 'ne' ? 'थोरै देखाउनुहोस्' : 'Show Less'}</button>
         <Official t={t} />
       </footer>
     </div>

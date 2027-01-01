@@ -76,6 +76,8 @@ export function CaseReferencesPage() {
   }, [query, revision, ne, caseId]);
 
   const handleLink = async (lotNo, jobKey) => {
+    if (jobKey && caseData?.selected_reference_snapshot &&
+        !window.confirm(ne ? 'पुरानो सन्दर्भ बदल्ने हो?' : 'Replace the saved reference?')) return;
     setMsg('');
     setBusy(true);
     try {

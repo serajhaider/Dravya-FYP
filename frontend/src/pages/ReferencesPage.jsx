@@ -625,9 +625,12 @@ export function ReferenceDetailPage() {
     }
     setLinkingMsg('');
     try {
+      const current = await apiRequest(`/cases/${selectedCaseId}`, { cache: 'no-store' });
+      const previous = current.selected_reference_snapshot?.job_key ?? null;
+      if (previous && !window.confirm(lang === 'ne' ? 'पुरानो सन्दर्भ बदल्ने हो?' : 'Replace the saved reference?')) return;
       await apiRequest(`/cases/${selectedCaseId}/reference`, {
         method: 'POST',
-        body: JSON.stringify({ lot_no: detail.lot_no, job_key: jobKey }),
+        body: JSON.stringify({ lot_no: detail.lot_no, job_key: jobKey, previous_job_key: previous }),
       });
       setLinkingMsg(lang === 'ne' ? 'पद जोडियो। तुलना खुल्दैछ…' : 'Role linked. Opening comparison…');
       setTimeout(() => navigate(`/cases/${selectedCaseId}/comparison`), 700);

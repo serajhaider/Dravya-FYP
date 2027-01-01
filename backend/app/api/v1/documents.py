@@ -96,10 +96,16 @@ def update_payment(
     p = db.get(RecruitmentPayment, payment_id)
     if not p or p.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found.")
+    db.refresh(p, with_for_update=True)
+    before = RecruitmentPaymentService.snapshot(p)
     data = payload.model_dump(exclude_unset=True)
+    from app.services.payment_service import ALLOWED_PAYMENT_CATEGORIES
+    if data.get("category") is not None and data["category"] not in ALLOWED_PAYMENT_CATEGORIES:
+        raise HTTPException(422, "Invalid payment category.")
     for k, v in data.items():
         if v is not None:
             setattr(p, k, v.strip().upper() if k == "currency" else v)
+    RecruitmentPaymentService.correction(db,p,before)
     db.commit()
     db.refresh(p)
     return {"id": p.id, "amount": float(p.amount), "currency": p.currency}

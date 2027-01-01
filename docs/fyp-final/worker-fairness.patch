@@ -1,0 +1,69 @@
+--- a/backend/app/services/dofe_interview_collector.py
++++ b/backend/app/services/dofe_interview_collector.py
+@@ -173,12 +173,34 @@
+                 candidates[key] = s if key not in candidates else None
+         listings = [s["raw_json"] for s in sources if now - timedelta(hours=6) <= s["last_seen_at"]
+                     and candidates.get(identity(s["raw_json"]))]
++        # In auto mode, mix one rediscovery page into every fourth slot when
++        # there is older work. Pay for it from this run's existing call budget.
++        mixed = False
++        budget = None
+         if mode == "auto":
+             mode = "recent" if listings else "rediscover"
+-        if mode == "rediscover":
++            first = listings[:limit]
++            budget = len(first) + len({identity(row)[0] for row in first}) if first else None
++            older = any(s["last_seen_at"] < now - timedelta(hours=6) for s in sources)
++            slot = int(now.timestamp()) // 900
++            if listings:
++                # Rotate the head to avoid retrying one bad first row forever.
++                offset = slot % len(listings)
++                listings = listings[offset:] + listings[:offset]
++            mixed = bool(older and first and budget >= 3 and now.minute < 15)
++        if mode == "rediscover" or mixed:
+             cursor = conn.execute("SELECT next_page FROM public.dofe_interview_cursor WHERE stream='rediscover'").fetchone()
+             page = cursor[0] if cursor else 1
+-            listings = portal.page(page)
++            page_rows = portal.page(page)
++            if mixed:
++                budget -= 1
++                # Only use historical IDs rediscovered on this page. Never call
++                # the portal with an expired ID from the stored backlog.
++                eligible = [r for r in page_rows if candidates.get(identity(r))
++                            and candidates[identity(r)]["last_seen_at"] < now - timedelta(hours=6)]
++                listings = eligible[:1] + listings
++            else:
++                listings = page_rows
+         counts = Counter()
+         seen, permissions = set(), {}
+         for row in listings:
+@@ -186,11 +208,18 @@
+             if key not in candidates or not candidates[key] or key in seen:
+                 continue
+             if len(seen) >= limit:
++                if mixed:
++                    continue
+                 break
+             source = candidates[key]
+             ident = str(row.get("lotDetailID"))
+             if not re.fullmatch(r"[1-9]\d*", ident):
+                 continue
++            cost = 1 + int(source["lot_no"] not in permissions)
++            if budget is not None:
++                if cost > budget:
++                    continue
++                budget -= cost
+             seen.add(key)
+             ad = portal.get("/api/LotSearch/GetLotDetailByID/" + ident)
+             lot = source["lot_no"]
+@@ -198,8 +227,8 @@
+                 permissions[lot] = portal.get("/Home/GetPrePermissionDetail", params={"LotNo": lot})
+             counts[save(conn, source, row, ad, permissions[lot], datetime.now(NPT))] += 1
+         else:
+-            if mode == "rediscover":
+-                more = listings and int(listings[0]["rowTotal"]) > page * 10
++            if mode == "rediscover" or mixed:
++                more = page_rows and int(page_rows[0]["rowTotal"]) > page * 10
+                 conn.execute("""INSERT INTO public.dofe_interview_cursor VALUES ('rediscover',%s)
+                     ON CONFLICT (stream) DO UPDATE SET next_page=excluded.next_page""", (page + 1 if more else 1,))
+         return dict(counts)

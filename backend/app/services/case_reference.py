@@ -54,8 +54,8 @@ def historical_role(row):
 
 
 def _listing(row):
-    raw = row.get("raw_json") or {}
-    return dict(lot_no=row["lot_no"], skill_name=row.get("skill_name") or raw.get("skillName"),
+    raw = row.get("raw_json") if isinstance(row.get("raw_json"), dict) else {}
+    return dict(source=row.get("origin", "DOFE listing"), checked=bool(row.get("checked_at")), lot_no=row["lot_no"], skill_name=row.get("skill_name") or raw.get("skillName"),
                 company_name=row.get("company_name") or raw.get("companyName"),
                 country_name=row.get("country_name") or raw.get("countryName"),
                 agency=row.get("agency") or raw.get("raName"), salary_text=raw.get("salaryStr"),
@@ -63,25 +63,27 @@ def _listing(row):
                 retrieved_at=str(row.get("last_seen_at") or row.get("checked_at") or ""))
 
 
-def _extra_listings(db, lot):
+def _extra_listings(db, lot, include_legacy=True):
     # The public view omits ambiguous revisions. These fallbacks are display-only.
     # Use a savepoint because some older installations lack the optional tables.
     if db.get_bind().dialect.name != "postgresql":
         return []
     result = []
-    for sql in ("""
+    for index, sql in enumerate(("""
         SELECT DISTINCT ON (raw_json->>'skillName', raw_json->>'companyName',
                             raw_json->>'countryName', raw_json->>'salaryStr', raw_json->>'currency')
-               lot_no, raw_json, observed_at AS last_seen_at
+               lot_no, raw_json, observed_at AS last_seen_at, 'DOFE observation' AS origin
         FROM public.dofe_listing_observations WHERE lot_no=:lot
         ORDER BY raw_json->>'skillName', raw_json->>'companyName', raw_json->>'countryName',
                  raw_json->>'salaryStr', raw_json->>'currency', observed_at DESC
     """, """
-        SELECT lot_no, skill_name, employer_name AS company_name, country AS country_name,
+        SELECT lot_no, 'DOFE reference' AS origin, skill_name, employer_name AS company_name, country AS country_name,
                recruitment_agency AS agency, currency, source_accessed_at AS last_seen_at,
                jsonb_build_object('salaryStr',salary_text) AS raw_json
         FROM public.dofe_reference_jobs WHERE lot_no=:lot
-    """):
+    """)):
+        if index and (not include_legacy or result):
+            break
         try:
             with db.begin_nested():
                 result.extend(_listing(r) for r in db.execute(text(sql), {"lot": lot}).mappings())
@@ -110,16 +112,21 @@ def lookup_roles(db, lot):
             seen.setdefault(key, set()).add(job["job_key"])
             jobs[job["job_key"]] = job
         else:
-            conflict |= row["outcome"] in ("conflict", "mismatch", "matched")
+            conflict |= row["outcome"] in ("conflict", "mismatch", "matched", "missing", "closed")
             listings.append(_listing(row))
     if any(len(keys) > 1 for keys in seen.values()):
         return {"status": "conflict", "jobs": []}
-    if not rows:
-        listings = _extra_listings(db, lot)
+    # The public view drops tied roles. Keep unrepresented observations visible.
+    known = {(norm(row["skill_name"]), norm(row["company_name"]), norm(row["country_name"]))
+             for row in rows}
+    for listing in _extra_listings(db, lot, include_legacy=not rows):
+        if tuple(norm(listing[k]) for k in ("skill_name", "company_name", "country_name")) not in known:
+            listings.append(listing)
     distinct = {}
     for row in listings:
         key = tuple(norm(row[k]) for k in ("skill_name", "company_name", "country_name", "agency", "currency", "salary_text"))
         distinct.setdefault(key, row)
     status = ("partial" if listings else "ok") if jobs else (
         "conflict" if conflict else "incomplete" if listings else "unavailable" if failed else "unknown")
-    return {"status": status, "jobs": list(jobs.values()), "listings": list(distinct.values())}
+    return {"status": status, "jobs": list(jobs.values()), "listings": list(distinct.values()),
+            "unchecked": any(not row["checked"] and row["source"] != "DOFE reference" for row in listings)}

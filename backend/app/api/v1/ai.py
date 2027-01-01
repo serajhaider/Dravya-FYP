@@ -46,6 +46,11 @@ def search_expired_dofe_archive(
     return result
 
 
+def answer_origin(message):
+    meta = message.usage_metadata_json or {}
+    return "provider" if meta.get("provider") else meta.get("origin")
+
+
 @router.get("/status")
 def ai_status():
     return AiConversationService.get_status()
@@ -120,7 +125,7 @@ def get_conversation(
                 "role": m.role,
                 "content": m.content,
                 "citations": m.citations_json or [],
-                "status": m.status,
+                "origin": answer_origin(m), "status": m.status,
                 "created_at": m.created_at.isoformat(),
             }
             for m in conv.messages
@@ -157,7 +162,7 @@ def send_message(
             "role": result["assistant_message"].role,
             "content": result["assistant_message"].content,
             "citations": result["assistant_message"].citations_json or [],
-            "status": result["assistant_message"].status,
+            "origin": answer_origin(result["assistant_message"]), "status": result["assistant_message"].status,
             "created_at": result["assistant_message"].created_at.isoformat(),
         },
     }
@@ -208,7 +213,7 @@ def retry_last_message(
             "role": msg.role,
             "content": msg.content,
             "citations": msg.citations_json or [],
-            "status": msg.status,
+            "origin": answer_origin(msg), "status": msg.status,
             "created_at": msg.created_at.isoformat(),
         }
     }

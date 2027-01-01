@@ -40,3 +40,5 @@ Thumbs.db
 .coverage.*
 htmlcov/
 /frontend/.vite/
+/frontend/test-results/
+/frontend/playwright-report/

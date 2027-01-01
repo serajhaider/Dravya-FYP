@@ -29,6 +29,7 @@ COMPARISON_FIELDS = [
 
 DOFE_FIELD_MAP = {
     "job_position": "skill_name",
+    "recruitment_agency": "recruitment_agency",
     "employer": "company_name",
     "destination_country": "country_name",
     "salary": "salary_text",
@@ -62,6 +63,8 @@ def equivalent(field, a, b):
         token = _normalize_text(str(value)).rstrip(".")
         if field == "destination_country" and token.replace(".", "") in ("uae", "united arab emirates"):
             return "uae"
+        if field == "recruitment_agency":
+            return re.sub(r"[\s.,·_()\-]+", "", token)
         if field == "currency":
             return currency_code(token)
         if field == "contract_duration":
@@ -189,6 +192,11 @@ def _evaluate_field(field_name, offer_val, contract_val, offer_currency, contrac
         else:
             if equivalent(field_name, a, b):
                 return "match"
+            if field_name == "recruitment_agency":
+                from difflib import SequenceMatcher
+                if SequenceMatcher(None, _normalize_text(a), _normalize_text(b)).ratio() >= .8:
+                    messages.append(f"{pair}: similar agency names. Check the original names and licences.")
+                    return "needs_review"
             messages.append(f"{pair}: different values.")
         return "difference"
 
@@ -265,9 +273,14 @@ def comparison_rows(case, snapshot=None):
         return _effective_condition_value(fields.get(source, {}).get(key))
 
     result = []
-    for field in COMPARISON_FIELDS:
+    keys = list(COMPARISON_FIELDS)
+    if any(value(name, "recruitment_agency") for name in fields) or ref.get("recruitment_agency") or ref.get("agency"):
+        keys.append("recruitment_agency")
+    for field in keys:
         a, b = value("Offer", field), value("Contract", field)
         raw = ref.get(DOFE_FIELD_MAP.get(field))
+        if field == "recruitment_agency" and not raw:
+            raw = ref.get("agency")
         r = (str(raw).strip() or None) if raw is not None else None
         uncertain = set()
         for name, d in (("Offer", offer), ("Contract", contract)):
@@ -275,6 +288,9 @@ def comparison_rows(case, snapshot=None):
                 continue
             cond = fields[name].get(field)
             reviewed = cond and cond.review_status in ("edited", "confirmed")
+            if field in ("salary", "recruitment_agency") and cond and cond.user_reviewed_value is not None and (
+                    cond.user_reviewed_value.strip().casefold() in {"", "unknown", "unreadable", "unclear", "अज्ञात", "अस्पष्ट"}):
+                uncertain.add(name)
             if not reviewed and (d.extraction_status == "failed" or not d.extracted_text or
                     (cond and cond.confidence is not None and cond.confidence < 0.6) or
                     (not value(name, field) and ("tesseract" in (d.ocr_engine or "") or d.extraction_error))):

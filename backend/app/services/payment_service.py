@@ -43,9 +43,9 @@ def analyse_payments(case, payments):
         stated = ", ".join(f"{k} {v}" for k, v in charges.items())
         terms = [amount_terms(v) for v in charges.values()]
         extra = None
-        action = "Request an itemised written charge and a receipt."
+        action = "Ask for an itemised written fee explanation."
         if not terms:
-            status, reason = "unsupported", "No stated charge for this purpose. Payment evidence is incomplete."
+            status, reason = "unsupported", "No written fee is stated for this purpose."
         elif None in terms or len(set(terms)) > 1 or terms[0][1] != currency:
             status, reason = "review", "Amounts or currencies are unclear or disagree. No subtraction applied."
             action = "Confirm the amount, purpose and currency in writing."
@@ -64,13 +64,27 @@ def analyse_payments(case, payments):
         if gaps:
             evidence += " · No receipt on file for #" + ", #".join(gaps) + "."
             if status == "within":
-                action = "Request a receipt for any money paid."
+                action = ""
+            action = (action + " Request receipts for #" + ", #".join(gaps) + ".").strip()
         findings.append(dict(purpose=purpose, currency=currency, status=status, paid=f"{paid:.2f}",
-                             extra=extra, evidence=evidence, reason=reason, action=action))
+                             missing_receipts=gaps, stated=stated, extra=extra, evidence=evidence, reason=reason, action=action))
     return findings
 
 
 class RecruitmentPaymentService:
+    @staticmethod
+    def snapshot(payment):
+        return {k: str(getattr(payment,k) or "") if k != "amount" else f"{payment.amount:.2f}"
+                for k in ("amount","currency","payment_date","category","description","recipient","receipt_filename")}
+
+    @classmethod
+    def correction(cls,db,payment,before,receipt=False):
+        after = cls.snapshot(payment)
+        if before != after or receipt:
+            VerificationCaseService.log_activity(db,payment.case_id,"payment.corrected",
+                "Receipt updated." if receipt else "Payment corrected.",payment.user_id,
+                metadata=dict(payment_id=payment.id,before=before,after=after,receipt=receipt))
+
     @staticmethod
     def get_summary(db: Session, case: VerificationCase) -> dict[str, Any]:
         payments = (
@@ -185,16 +199,23 @@ class RecruitmentPaymentService:
         dest_path = dest_dir / f"payment_{payment.id}_{uuid.uuid4().hex}{ext}"
         dest_path.write_bytes(content)
 
-        # Delete old receipt file if replacing
-        if payment.receipt_storage_path and Path(payment.receipt_storage_path).exists():
-            try:
-                Path(payment.receipt_storage_path).unlink()
-            except OSError:
-                pass
-
+        db.refresh(payment,with_for_update=True)
+        before = RecruitmentPaymentService.snapshot(payment)
+        previous = Path(payment.receipt_storage_path) if payment.receipt_storage_path else None
         payment.receipt_filename = Path(upload_file.filename or f"receipt{ext}").name[:255]
         payment.receipt_storage_path = str(dest_path)
         payment.receipt_mime_type = safe_mime
-        db.commit()
+        RecruitmentPaymentService.correction(db,payment,before,receipt=True)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            dest_path.unlink(missing_ok=True)
+            raise
+        if previous and previous.parent.resolve() == dest_dir.resolve():
+            try:
+                previous.unlink(missing_ok=True)
+            except OSError:
+                pass
         db.refresh(payment)
         return payment

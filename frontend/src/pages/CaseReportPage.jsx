@@ -18,7 +18,7 @@ export function CaseReportPage() {
     apiRequest(`/cases/${caseId}/report`).then(setReport);
   }, [caseId]);
 
-  if (!report) return <div className="text-[#64748B]">Preparing report...</div>;
+  if (!report) return <div className="text-[#64748B]">{ne ? 'प्रतिवेदन तयार हुँदै छ…' : 'Preparing report...'}</div>;
 
   return (
     <div className="space-y-6 [overflow-wrap:anywhere]">
@@ -33,7 +33,7 @@ export function CaseReportPage() {
             <Printer className="w-4 h-4" /> {ne ? 'प्रिन्ट गर्नुहोस्' : 'Print Report'}
           </button>
           <a
-            href={buildAuthorizedFileUrl(`/cases/${caseId}/report/pdf`)}
+            href={buildAuthorizedFileUrl(`/cases/${caseId}/report/pdf?language=${lang}`)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#087F83] text-white text-sm font-semibold"
           >
             <Download className="w-4 h-4" /> {ne ? 'पीडीएफ डाउनलोड' : 'Download PDF'}
@@ -46,16 +46,16 @@ export function CaseReportPage() {
 
       <div className="bg-white rounded-2xl border border-[#E1E8ED] p-6 sm:p-8 space-y-6 shadow-sm">
         <div className="p-4 rounded-xl bg-[#FFF7ED] border border-[#B76A18]/30 text-xs text-[#B76A18] leading-relaxed">
-          {report.disclaimer}
+          {ne ? 'द्रव्यको निजी सारांशले निर्णय गर्न सहयोग गर्छ। यो श्रम स्वीकृति, रोजगार ग्यारेन्टी वा कानुनी सल्लाह होइन। मूल कागजात जाँच्नुहोस्।' : report.disclaimer}
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4 text-sm border-b border-[#E1E8ED] pb-5">
-          <div><strong>Case Title:</strong> {report.case.title}</div>
-          <div><strong>Destination:</strong> {report.case.destination_country || 'Not specified'}</div>
-          <div><strong>Position:</strong> {report.case.job_position || 'Not specified'}</div>
-          <div><strong>Employer:</strong> {report.case.employer_name || 'Not specified'}</div>
-          <div><strong>DOFE Lot:</strong> {report.dofe_reference ? [report.case.dofe_lot_no, report.dofe_reference.skill_name, report.dofe_reference.retrieved_at].join(' · ') : 'DOFE reference not linked'}</div>
-          <div><strong>Generated:</strong> {new Date(report.generated_at).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu' })} NPT</div>
+          <div><strong>{ne ? 'केस शीर्षक' : 'Case Title:'}</strong> {report.case.title}</div>
+          <div><strong>{ne ? 'गन्तव्य' : 'Destination:'}</strong> {report.case.destination_country || (ne ? 'उल्लेख छैन' : 'Not specified')}</div>
+          <div><strong>{ne ? 'पद' : 'Position:'}</strong> {report.case.job_position || (ne ? 'उल्लेख छैन' : 'Not specified')}</div>
+          <div><strong>{ne ? 'रोजगारदाता' : 'Employer:'}</strong> {report.case.employer_name || (ne ? 'उल्लेख छैन' : 'Not specified')}</div>
+          <div><strong>{ne ? 'DOFE लट' : 'DOFE Lot:'}</strong> {report.dofe_reference ? [report.case.dofe_lot_no, report.dofe_reference.skill_name, report.dofe_reference.retrieved_at].join(' · ') : ne ? 'DOFE सन्दर्भ जोडिएको छैन' : 'DOFE reference not linked'}</div>
+          <div><strong>{ne ? 'तयार मिति' : 'Generated:'}</strong> {new Date(report.generated_at).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu' })} NPT</div>
         </div>
 
         <div>
@@ -91,15 +91,15 @@ export function CaseReportPage() {
           <h3 className="font-bold text-[#10263A]">{ne ? 'निष्कर्ष र टिप्पणी' : 'Findings and notes'}</h3>
           {report.case.notes && <p>{report.case.notes}</p>}
           {report.findings.map(item => <article key={item.id} className="rounded-xl bg-slate-50 p-3">
-            <strong>{item.title} · {item.review_status}</strong>
-            <p>{item.description}</p>
+            <strong>{ne ? item.summary_ne : item.title} · {ne ? (item.review_status==='pending' ? 'समीक्षा बाँकी' : t.outcomes[item.review_status]) : item.review_status}</strong>
+            {!ne && <p>{item.description}</p>}
             {item.user_notes && <p>{item.user_notes}</p>}
           </article>)}
         </section>
         <div className="pt-4 border-t border-[#E1E8ED] text-sm">
           <h3 className="font-bold text-[#10263A] mb-1">{ne ? 'प्रमाणीकरण सूची' : 'Verification Checklist'}</h3>
           <p className="text-[#64748B]">
-            {report.checklist.checked} of {report.checklist.total} items reviewed
+            {report.checklist.checked} / {report.checklist.total} {ne ? 'जाँच गरियो' : 'items reviewed'}
           </p>
         </div>
       </div>

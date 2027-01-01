@@ -99,6 +99,12 @@ class OcrService:
             pages_output.append({"page": idx, "text": text, "method": method})
 
         full_text = "\n\n".join(p["text"] for p in pages_output if p["text"]).strip()
+        # Broken font maps may produce control or replacement characters.
+        # Retain the original text for review instead of guessing the missing glyph.
+        damaged_text = any(
+            ch == "\ufffd" or (ord(ch) < 32 and ch not in "\n\r\t")
+            for ch in full_text
+        )
         engine = "pypdf+tesseract" if used_ocr else "pypdf"
 
         if not full_text:
@@ -123,6 +129,7 @@ class OcrService:
             "page_count": len(reader.pages),
             "ocr_engine": engine,
             "warning": ("Some pages could not be read. Review the original." if any(not p["text"] for p in pages_output)
+                        else "Some PDF characters could not be decoded. Check the original and correct any missing values." if damaged_text
                         else "Nepali OCR requires nep.traineddata." if attempted and "nep" not in OcrService._available_langs(tesseract_cmd) else None),
             "error": None,
         }

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.case import CaseActivity, VerificationCase
 from app.models.comparison import Comparison, Finding
 from app.models.document import Document
-from app.services.lot_detection import active_documents
+from app.services.lot_detection import active_documents, state as lot_state
 from app.models.operations import VerificationChecklistItem
 from app.models.user import User
 from app.services.case_reference import lookup_roles
@@ -92,7 +92,7 @@ class VerificationCaseService:
         job_key: Optional[str] = None,
     ) -> VerificationCase:
         lot = normalize_lot_number(dofe_lot_no or "")
-        snapshot = cls._current_reference(dofe_db, lot, job_key, job_position) if lot or job_key else None
+        snapshot = cls._current_reference(dofe_db, lot, job_key, job_position) if job_key else None
         case = VerificationCase(
             selected_reference_snapshot=snapshot,
             selected_reference_job_key=job_key,
@@ -135,8 +135,6 @@ class VerificationCaseService:
             if lot != (case.dofe_lot_no or ""):
                 if case.selected_reference_snapshot:
                     raise HTTPException(409, "Select a new DOFE role to change the linked lot.")
-                if lot:
-                    cls._current_reference(dofe_db, lot, position=updates.get("job_position", case.job_position))
                 updates["dofe_lot_no"] = lot
         for field in [
             "title",
@@ -174,6 +172,12 @@ class VerificationCaseService:
         job_key: str,
     ) -> VerificationCase:
         lot_no = normalize_lot_number(lot_no)
+        # The upload may have changed since the preview was shown.
+        current = lot_state(case)
+        if current["status"] not in ("clear", "none") or any(
+            source["number"] and source["number"] != lot_no for source in current["sources"]
+        ):
+            raise HTTPException(409, "Resolve the document lot numbers before confirming this role.")
         if job_key.startswith("history-"):
             result = lookup_roles(dofe_db, lot_no)
             if result["status"] == "unavailable":

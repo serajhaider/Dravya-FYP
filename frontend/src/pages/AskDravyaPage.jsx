@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Bot, Copy, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { apiRequest, getCsrfToken } from '../api/client';
+import { apiRequest, getCsrfToken, buildAuthorizedFileUrl } from '../api/client';
 import { MarkdownMessage } from '../components/common/MarkdownMessage';
 import { DofeResultList } from '../components/ai/DofeResultList';
 import { useAuth } from '../context/AuthContext';
@@ -200,7 +200,7 @@ export function AskDravyaPage() {
       }
 
       const csrfToken = await getCsrfToken();
-      const resp = await fetch(`/api/v1/ai/conversations/${conv.id}/messages/stream`, {
+      const resp = await fetch(buildAuthorizedFileUrl(`/ai/conversations/${conv.id}/messages/stream`), {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -486,7 +486,12 @@ export function AskDravyaPage() {
                     }`}
                   >
                     {m.role === 'assistant' ? (
-                      <MarkdownMessage content={m.content} />
+                      <>
+                        {m.origin && <div className="mb-2 text-xs font-semibold text-teal">
+                          {m.origin === 'provider' ? (lang === 'ne' ? 'एआई सेवा' : 'AI provider') : (lang === 'ne' ? 'स्थानीय उत्तर' : 'Local answer')}
+                        </div>}
+                        <MarkdownMessage content={m.content} />
+                      </>
                     ) : (
                       <div className="whitespace-pre-wrap">{m.content}</div>
                     )}

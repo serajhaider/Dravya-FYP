@@ -57,7 +57,7 @@ class GeminiAiProvider(AiProvider):
             from google import genai
             from google.genai import types
 
-            client = genai.Client(api_key=self.api_key)
+            client = genai.Client(api_key=self.api_key, http_options=types.HttpOptions(timeout=30000))
             contents = []
             for m in messages:
                 role = "model" if m["role"] == "assistant" else "user"
@@ -73,6 +73,7 @@ class GeminiAiProvider(AiProvider):
                 ),
             )
             text = (response.text or "").strip()
+            if not text: raise ValueError("Empty response")
             usage_meta = {}
             if getattr(response, "usage_metadata", None):
                 usage_meta = {
@@ -92,7 +93,7 @@ class GeminiAiProvider(AiProvider):
                 content="",
                 provider=self.name,
                 model=self.model,
-                error=f"AI provider error: {exc}",
+                error="AI provider request failed.",
             )
 
     def generate_stream(self, system_prompt: str, messages: list[dict[str, str]]) -> Iterator[str]:
@@ -102,7 +103,7 @@ class GeminiAiProvider(AiProvider):
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key)
+        client = genai.Client(api_key=self.api_key, http_options=types.HttpOptions(timeout=30000))
         contents = [
             types.Content(
                 role="model" if m["role"] == "assistant" else "user",
@@ -155,6 +156,8 @@ class OpenAiCompatibleProvider(AiProvider):
                 resp.raise_for_status()
                 data = resp.json()
                 text = data["choices"][0]["message"]["content"].strip()
+                if not text:
+                    raise ValueError("Empty response")
                 return AiCompletionResult(
                     configured=True,
                     content=text,
@@ -168,7 +171,7 @@ class OpenAiCompatibleProvider(AiProvider):
                 content="",
                 provider=self.name,
                 model=self.model,
-                error=f"AI provider error: {exc}",
+                error="AI provider request failed.",
             )
 
 def get_ai_provider() -> AiProvider:

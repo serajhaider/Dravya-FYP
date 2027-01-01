@@ -468,7 +468,9 @@ class DofeReferenceService:
         if not schema_cols:
             return {"db_available": False, "notice": "DOFE PostgreSQL database unreachable."}
 
+        from app.services.coverage import coverage
         summary: dict[str, Any] = {
+            "coverage": coverage(db, schema_cols),
             "db_available": True,
             "tables_detected": sorted(schema_cols.keys()),
             "queue_counts": {"pending": 0, "processing": 0, "completed": 0, "failed": 0},

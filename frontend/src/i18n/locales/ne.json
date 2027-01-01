@@ -408,7 +408,12 @@
     }
   },
   "outcomes": {
+    "draft": "मस्यौदा", "in_review": "समीक्षामा", "completed": "पूरा भयो",
+    "archived": "सङ्ग्रहित", "uploaded": "अपलोड भयो",
     "pending": "तुलना बाँकी",
+    "queued": "पालो पर्खिँदै", "processing": "प्रक्रियामा", "failed": "असफल",
+    "review_required": "समीक्षा आवश्यक", "edited": "सच्याइएको", "confirmed": "पुष्टि भयो",
+    "reviewed": "समीक्षा भयो", "dismissed": "हटाइएको",
     "reference_unavailable": "सन्दर्भमा उपलब्ध छैन",
     "unavailable": "उपलब्ध छैन",
     "match": "मिलान भयो",

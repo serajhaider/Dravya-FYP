@@ -1,6 +1,6 @@
 # Collecting application deadlines in n8n
 
-**Current implementation** — Use the [December 25 investigation and rollout plan](../dofe-audit/README.md) and [workflow builder](recovery/build_workflow.py). The live collector is unchanged pending approval. The new code uses current advertisements, verifies employer, country, lot, position and source identifiers, and stores separate observations. The original example below is retained as historical documentation. Its identity fields are insufficient for the current API. Do not install it.
+**Current implementation** — Use the [interview display audit](../dofe-audit/compact/README.md) and [workflow builder](recovery/build_workflow.py). The live collector is unchanged pending approval. The new code uses current advertisements, verifies employer, country, lot, position and source identifiers, and stores separate observations. The original example below is retained as historical documentation. Its identity fields are insufficient for the current API. Do not install it.
 
 ## Earlier prototype
 

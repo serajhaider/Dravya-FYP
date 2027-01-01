@@ -46,9 +46,12 @@ FIELD_PATTERNS: dict[str, list[re.Pattern[str]]] = {
         re.compile(r"(?:job\s*(?:title|position|role)|position|designation|trade|occupation|पद)\s*[:\-–]\s*([^\n\r;]{2,100})", re.I),
     ],
     "salary": [
+        # A scanned Devanagari label may lose its colon. Require a same-line amount.
+        re.compile(r"(?m)^[ \t]*(?:मासिक[ \t]+)?तलब[ \t]+((?:[A-Z]{3}[ \t]+)?\d[\d,.]*(?:[ \t]+[^\r\n;]{1,60})?)[ \t]*\r?$"),
         re.compile(r"(?:basic\s*salary|total\s*salary|gross\s*salary|monthly\s*salary|salary|basic\s*pay|remuneration|wage|मासिक\s*तलब|तलब)\s*[:\-–]\s*([^\n\r;]{2,80})", re.I),
     ],
     "working_hours": [
+        re.compile(r"(?m)^[ \t]*काम[ \t]+गर्ने[ \t]+समय[ \t]+([^\r\n;]{1,60}घण्टा[^\r\n;]{0,24})"),
         re.compile(r"(?:working\s*hours|work\s*hours|duty\s*hours|hours\s*per\s*day|काम\s*गर्ने\s*समय)\s*[:\-–]\s*([^\n\r;]{2,80})", re.I),
         re.compile(r"(\d{1,2}\s*hours?\s*(?:per\s*day|daily|/day)(?:[^.\n]{0,40})?)", re.I),
     ],
@@ -151,6 +154,8 @@ def extract_structured_conditions(pages: list[dict[str, Any]]) -> list[dict[str,
         }
 
     freq_match = FREQ_REGEX.search(salary_search_space)
+    if not freq_match and salary_entry and "मासिक" in salary_entry["source_location"]:
+        freq_match = FREQ_REGEX.search(salary_entry["source_location"])
     if freq_match:
         raw_freq = freq_match.group(1).lower()
         norm_freq = "monthly" if any(k in raw_freq for k in ["month", "p.m", "मासिक"]) else raw_freq

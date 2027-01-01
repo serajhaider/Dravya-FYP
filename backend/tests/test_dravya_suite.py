@@ -1014,18 +1014,19 @@ def test_smtp_otp_delivery_uses_configured_transport(test_ctx):
 
 
 def test_production_settings_reject_placeholder_secrets():
+    import secrets
     with pytest.raises(ValueError):
         Settings(
             _env_file=None,
             APP_ENV="production",
             APP_DEBUG=False,
-            SECRET_KEY="change-this-to-a-long-random-secret-key-at-least-32-chars",
+            SECRET_KEY="change-this-" + "x" * 40,
         )
     production = Settings(
         _env_file=None,
         APP_ENV="production",
         APP_DEBUG=False,
-        SECRET_KEY="a" * 48,
+        SECRET_KEY=secrets.token_hex(48),
     )
     assert production.APP_ENV == "production"
 
@@ -1520,9 +1521,13 @@ def test_live_dofe_selection_and_ai_counts_use_same_roles(test_ctx):
         assert client.get("/api/v1/references/options").json()["roles"] == []
         assert ask("How many valid DOFE jobs?")["total"] == 0
         assert client.post("/api/v1/cases", headers=headers, json=payload).status_code == 409
-        assert client.post("/api/v1/cases", headers=headers, json={"title": "Manual", "dofe_lot_no": "8001"}).status_code == 409
+        manual = client.post("/api/v1/cases", headers=headers, json={"title": "Manual", "dofe_lot_no": "8001"})
+        assert manual.status_code == 201
+        draft = client.get(f"/api/v1/cases/{manual.json()['id']}", headers=headers).json()
+        assert draft["status"] == "draft" and draft["dofe_lot_no"] == "8001"
+        assert draft["selected_reference_snapshot"] is None and draft["selected_reference_job_key"] is None
         assert client.post(path + "/reference", headers=headers, json={"lot_no": "8001", "job_key": key}).status_code == 409
-        assert len(client.get("/api/v1/cases", headers=headers).json()) == 1
+        assert len(client.get("/api/v1/cases", headers=headers).json()) == 2
         assert client.get(path, headers=headers).json()["selected_reference_snapshot"]["job_key"] == key
 
 

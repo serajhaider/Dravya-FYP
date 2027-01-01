@@ -93,6 +93,14 @@ def run(base, secret):
 
     def link(case, number):
         job = get(case, "reference/" + number)["jobs"][0]
+        info = lot(case)
+        if info["lot_no"] != number:
+            # Two salary scenarios use a different fictional lot from the practice offer.
+            assert info["lot_no"] == "987001" and number in ("987003", "987004")
+            rejected = a("POST", case + "/reference", json={"lot_no": number, "job_key": job["job_key"]})
+            assert rejected.status_code == 409 and not lot(case)["linked"]
+            patch_field(info["sources"][0]["condition_id"], number)
+            assert lot(case)["lot_no"] == number
         r = a("POST", case + "/reference", json={"lot_no": number, "job_key": job["job_key"]})
         assert r.status_code == 200, r.status_code
 
@@ -116,7 +124,7 @@ def run(base, secret):
         case = create(str(n), n, kind)
         ext = get(case, "extraction")[0]
         info = lot(case)
-        assert info["lot_no"] == "987001" and info["status"] == "ok" and len(info["preview"]) == 13, (
+        assert info["lot_no"] == "987001" and info["status"] == "ok" and len(info["preview"]) == 14, (
             n,
             info["status"],
         )
@@ -196,9 +204,9 @@ def run(base, secret):
     pair = create("Two documents", 1, offer)
     upload(pair, contract, demo / "08_Contract_Salary_Difference.pdf")
     counts = comparison(pair)["counts"]
-    assert [counts[k] for k in ("total", "matches", "differences", "missing")] == [13, 11, 1, 1], counts
+    assert [counts[k] for k in ("total", "matches", "differences", "missing")] == [14, 12, 1, 1], counts
     assert item(pair, "salary")["calculation_details"]["difference"] == 200
-    passed("T20", "13 terms, 11 matches, one difference, one omission")
+    passed("T20", "14 terms including agency, 12 matches, one difference, one omission")
     passed("T40", "AED 200 monthly reduction")
     assert "200 monthly lower" in report(pair, "two-documents")
     link(pair, "987001")
@@ -230,10 +238,10 @@ def run(base, secret):
 
     with patch("app.services.lot_detection.lookup_roles", side_effect=OperationalError("offline", {}, None)):
         outage = create("Service unavailable", 1, offer)
-    assert (
-        lot(outage)["status"] == "unavailable"
-        and get(outage, "extraction")[0]["processing_status"] == "review_required"
-    )
+        assert (
+            lot(outage)["status"] == "unavailable"
+            and get(outage, "extraction")[0]["processing_status"] == "review_required"
+        )
     assert a("POST", outage + "/lot-review").json()["status"] == "ok"
     passed("T28", "simulated reference outage and successful retry")
     salary_finding = next(x for x in get(pair, "findings") if x["evidence_json"]["field_name"] == "salary")

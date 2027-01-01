@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import rate_limiter
 from app.models.ai import AiConversation, AiMessage
 from app.models.document import Document
-from app.services.ai_provider import get_ai_provider
+from app.services.ai_provider import AiCompletionResult, get_ai_provider
 from app.services.case_service import VerificationCaseService
 from app.services.context_retrieval_service import ContextRetrievalService, WEBSITE_HELP_DOCS
 from app.services.case_reference import lookup_roles
@@ -374,12 +374,14 @@ def _exact_role_answer(prompt, lot, language, db):
         }
         reason = reasons.get(found["status"], ("Source unavailable. Try again.", "स्रोत उपलब्ध छैन। फेरि प्रयास गर्नुहोस्।"))
         return {"content": f"DOFE #{lot} · {reason[ne]}", "citations": []}
+    source = None
     matches = [job for job in jobs if _normalized_search_text(job["skill_name"]) in _normalized_search_text(prompt)]
     if len(matches) != 1 and len(jobs) > 1:
         names = ", ".join(f"{j['skill_name']} (#{j['ad_id']})" for j in jobs)
         message = f"DOFE #{lot} · {names}. " + ("कुन पद र विज्ञापन हो?" if ne else "Which role and advertisement do you mean?")
     else:
         job = (matches or jobs)[0]
+        source = job["source_url"]
         pay = job.get("salary_text")
         salary = f"{pay} {job['currency'] or ''}" if pay is not None else "—"
         message = (f"DOFE #{lot} · {job['skill_name']} · {job['country_name']} · {job['company_name']} · "
@@ -388,19 +390,46 @@ def _exact_role_answer(prompt, lot, language, db):
                    f" Ad #{job['ad_id']} / round {job['master_lot_id']} · {job['retrieved_at']}.")
     message += (" पुरानो अभिलेख मात्र। आवेदन खुला भएको पुष्टि छैन।" if ne else
                 " Historical evidence only. Ad IDs can change. Application availability is unconfirmed.")
-    return {"content": message, "citations": [{"type": "link", "label": f"DOFE #{lot}", "url": jobs[0]["source_url"]}]}
+    return {"content": message, "citations": [{"type": "link", "label": f"DOFE #{lot}", "url": source}] if source else []}
+
+
+def _generate_checked(provider, system_prompt, history):
+    try:
+        result = provider.generate(system_prompt=system_prompt, messages=history)
+        if isinstance(result, AiCompletionResult) and (
+            isinstance(result.error, str) and result.error
+            or not result.error and isinstance(result.content, str) and result.content.strip()
+            and isinstance(result.usage, (dict, type(None)))
+        ):
+            return result
+    except (TimeoutError, ValueError, KeyError, TypeError, AttributeError, OSError):
+        pass
+    return AiCompletionResult(True, "", provider.name, error="Invalid or unavailable response")
 
 
 def _case_answer(db, user, case_id, prompt, language):
+    from app.services.report_service import NE
     ne = language == "ne"
+    def term(key):
+        return NE.get(key, key) if ne else key.replace("_", " ")
     fees = re.search(r"\b(?:fees?|payments?|charges?|paid|receipts?|costs?)\b|शुल्क|भुक्तानी|खर्च", prompt)
     salary = re.search(r"\b(?:salary|salaries|pay|wages?)\b|तलब", prompt)
     if fees and "salary" not in prompt and "तलब" not in prompt:
         salary = False
-    housing = re.search(r"accommodation|housing|lodging|आवास|बसोबास", prompt)
+    housing = re.search(r"accommodation|housing|lodging|आवास|बसोबास|बस्ने व्यवस्था|बस्ने सुविधा", prompt)
     findings = re.search(r"\b(?:findings?|discrepancies|risks?|differences|mismatches)\b|जोखिम|भिन्नता", prompt)
     reference_question = re.search(r"dofe|government record|job role|only uploaded|what can i verify|लट|सरकारी|पद छान|मात्र", prompt)
-    if not any((fees, salary, housing, findings, reference_question)):
+    extras = {
+        "destination_country": r"\bcountr(?:y|ies)\b|destination|देश|गन्तव्य",
+        "job_position": r"job title|position|job role|which job|पद|कामको नाम",
+        "working_hours": r"hours?|schedule of work|कार्यघण्टा|घण्टा|काम गर्ने समय|कामको समय",
+        "recruitment_agency": r"agency|म्यानपावर|एजेन्सी",
+        "employer": r"employer|company|रोजगारदाता|कम्पनी",
+        "food": r"\bfood\b|खाना", "overtime": r"overtime|ओभरटाइम",
+        "contract_duration": r"contract duration|contract length|करार अवधि",
+    }
+    requested = {k for k,pattern in extras.items() if re.search(pattern,prompt)}
+    if not any((fees, salary, housing, findings, reference_question, requested)):
         return None
     if not case_id:
         return {"content": "पहिला आफ्नो केस छान्नुहोस्।" if ne else "Select a verification case first.", "citations": []}
@@ -412,30 +441,38 @@ def _case_answer(db, user, case_id, prompt, language):
     lines, citations = [], []
     state = source_state(case)
     ref = case.selected_reference_snapshot
+    if any((fees, salary, housing, requested)):
+        findings = False  # Keep an individual finding focused on the requested terms.
     if state["mode"] != "compare":
-        lines.append(("उपलब्ध स्रोत " if ne else "Available sources · ") + (", ".join(state["sources"]) or "—"))
+        lines.append(("उपलब्ध स्रोत " if ne else "Available sources · ") + (", ".join(term(s) for s in state["sources"]) or "—"))
         lines.append("मूल कागजात जाँच्नुहोस्।" if ne else "Check the original and review extracted terms.")
         if not ref:
             lines.append("DOFE जोड्नुहोस् वा अर्को कागजात थप्नुहोस्।" if ne else "Link a DOFE role or upload the other document to compare.")
+    for source, pattern in (("Contract", r"\bcontract\b|करार"), ("Offer", r"\boffer\b|अफर")):
+        if source not in state["sources"] and re.search(pattern, prompt):
+            lines.append(f"{term(source)} थपिएको छैन।" if ne else f"No {source.lower()} has been uploaded.")
     if reference_question:
         if not ref:
             lines.append("DOFE जोडिएको छैन।" if ne else "DOFE reference not linked. Confirm a role first.")
         else:
             lines.append(f"DOFE #{case.dofe_lot_no} · {_clean_public_text(ref.get('skill_name'))} · {ref.get('retrieved_at') or '—'}")
+            identity = " · ".join(_clean_public_text(ref.get(k)) for k in ("company_name", "country_name", "agency") if ref.get(k))
+            if identity:
+                lines.append(identity)
             lines.append("आवेदन खुला भएको पुष्टि छैन।" if ne else "Stored evidence only. Application availability is unconfirmed.")
-            for source in ("Offer", "Contract"):
+            for source in ("Offer", "Contract") if not (requested or salary or housing or fees) else ():
                 pair = source + " / DOFE"
                 if source not in state["sources"]:
                     continue
                 for outcome, label in (("match", "Match"), ("difference", "Difference"),
                                        ("needs_review", "Needs review"), ("unavailable", "Unavailable in document")):
-                    terms = [key.replace("_", " ") for key, row in rows.items()
+                    terms = [term(key) for key, row in rows.items()
                              if row.reference_value is not None
                              and (row.calculation_details or {}).get("pairs", {}).get(pair) == outcome]
                     if terms:
-                        lines.append(f"{pair} · {label} · " + ", ".join(terms))
-            missing = [k.replace("_", " ") for k, row in rows.items() if row.reference_value is None]
-            if missing:
+                        lines.append(f"{term(source)} / DOFE · {term(outcome) if ne else label} · " + ", ".join(terms))
+            missing = [term(k) for k, row in rows.items() if row.reference_value is None]
+            if missing and not (requested or salary or fees or housing):
                 lines.append(("DOFE मा उपलब्ध छैन · " if ne else "Unavailable in DOFE · ") + ", ".join(missing))
 
     if not rows and salary and not (fees or findings or housing or _contract_salary_request(prompt)):
@@ -443,7 +480,8 @@ def _case_answer(db, user, case_id, prompt, language):
     if findings:
         lines.append((f"{len(rows)} सर्त, " if ne else f"{len(rows)} terms, ") +
                      f"{sum(x.outcome == 'match' for x in rows.values())} " + ("मिलान" if ne else "matches"))
-    for key, wanted in (("salary", salary), ("accommodation", housing), ("recruitment_charges", fees)):
+    for key, wanted in [("salary", salary), ("accommodation", housing), ("recruitment_charges", fees),
+                        *((k, k in requested) for k in extras)]:
         row = rows.get(key)
         if not wanted and not (findings and row and row.outcome not in ("match", "pending", "reference_unavailable", "insufficient_information")):
             continue
@@ -451,10 +489,9 @@ def _case_answer(db, user, case_id, prompt, language):
         if not evidence:
             if key == "salary" and _contract_salary_request(prompt) and not housing and not fees:
                 return _get_contract_salary_answer(db, user, case_id, language)
-            lines.append(f"{key}: " + ("तुलना फेरि गर्नुहोस्।" if ne else "No current evidence. Review documents and recalculate."))
+            lines.append(f"{term(key)} · " + ("तुलना फेरि गर्नुहोस्।" if ne else "No current evidence. Review documents and recalculate."))
             continue
-        name = ({"salary": "तलब", "accommodation": "आवास", "recruitment_charges": "शुल्क"}[key]
-                if ne else key.replace("_", " ").title())
+        name = NE.get(key, key) if ne else key.replace("_"," ").title()
         lines.append(name)
         complete = True
         for source, label in (("offer", "अफर" if ne else "Offer"), ("contract", "करार" if ne else "Contract")):
@@ -466,25 +503,56 @@ def _case_answer(db, user, case_id, prompt, language):
                 complete = False
                 value = "समीक्षा बाँकी" if ne else "Review required"
             page = doc.get("source_page")
-            citation = f"{label} p.{page}" if page else label
+            citation = (f"{label} पृ. {page}" if ne else f"{label} p.{page}") if page else label
             lines.append(f"{citation} · {_clean_public_text(value) if value else ('उपलब्ध छैन' if ne else 'Unavailable')}")
             if doc.get("document_id"):
                 citations.append({"type": "document", "id": doc["document_id"], "page": page, "label": citation})
         if row.reference_value is not None:
             ref = case.selected_reference_snapshot or {}
             lines.append(f"DOFE #{case.dofe_lot_no} · {ref.get('skill_name')} · {_clean_public_text(row.reference_value)}")
-        if (complete or row.outcome in ("needs_review", "difference", "reference_unavailable")) and row.calculation_details.get("reason"):
-            lines.append(row.calculation_details["reason"])
+        if row.outcome == "pending":
+            lines.append("तुलना बाँकी छ।" if ne else "Comparison pending.")
+        if (complete or row.outcome.startswith("missing_from_")
+                or row.outcome in ("needs_review", "difference", "reference_unavailable")) and row.calculation_details.get("reason"):
+            if ne:
+                lines.append(term(row.outcome))
+                for pair, amount in row.calculation_details.get("amounts", {}).items():
+                    if amount.get("higher"):
+                        sources = " / ".join(term(x) for x in pair.split(" / "))
+                        unit = " मासिक" if amount.get("frequency") == "monthly" else ""
+                        lines.append(f"{sources} · {term(amount['higher'])} मा{unit} {amount['currency']} {amount['difference']} बढी छ।")
+                if key == "accommodation" and row.outcome.startswith("missing"):
+                    lines.append("उल्लेख नभएकै आधारमा आवास नदिने निष्कर्ष ननिकाल्नुहोस्। लिखित पुष्टि माग्नुहोस्।")
+            else:
+                lines.append(row.calculation_details["reason"])
     if fees or findings:
-        risks = RecruitmentPaymentService.get_summary(db, case)["risks"]
+        payments = RecruitmentPaymentService.get_summary(db, case)
+        risks = payments["risks"]
+        for currency,total in payments["totals_by_currency"].items():
+            lines.append(("कुल · " if ne else "Total · ") + f"{currency} {total:.2f}")
         for risk in risks:
-            lines.append(" ".join([risk["evidence"], risk["reason"], risk["action"]]))
+            lines.append(f"{term(risk['purpose'])} · {risk['currency']} {risk['paid']}")
+            if ne:
+                if risk["status"] == "clarify":
+                    lines.append(f"थप रकम {risk['currency']} {risk['extra']} बारे लिखित विवरण माग्नुहोस्।")
+                elif risk["status"] == "review":
+                    lines.append("मुद्रा वा रकम जाँच्नुहोस्। फरक गणना गरिएको छैन।")
+                elif risk["status"] == "unsupported":
+                    lines.append("लिखित शुल्क विवरण माग्नुहोस्।")
+                if risk["missing_receipts"]:
+                    lines.append("रसिद माग्नुहोस् · #" + ", #".join(risk["missing_receipts"]))
+            else:
+                lines.append(" ".join([risk["evidence"], risk["reason"], risk["action"]]))
         if fees and not risks:
             lines.append("भुक्तानी अभिलेख छैन।" if ne else "No payments recorded.")
     if findings:
-        lines += [f"{f.title} · {f.review_status}" for f in case.findings]
+        from app.services.report_service import nepali_finding
+        lines += [nepali_finding(f) if ne else f"{f.title} · {f.review_status}" for f in case.findings]
     citations.append({"type": "case", "id": case.id, "label": f"Case #{case.id}"})
-    return {"content": "\n".join(lines), "citations": citations}
+    if ne:
+        citations[-1]["label"] = f"केस #{case.id}"
+    unique = {(c.get("type"), c.get("id"), c.get("page")): c for c in citations}
+    return {"content": "\n".join(lines), "citations": list(unique.values())}
 
 
 def _structured_reply(
@@ -516,6 +584,23 @@ def _structured_reply(
         return {"content": "सही केस छान्नुहोस्।" if language == "ne" else "Select the correct case before asking.", "citations": []}
     if conversation.mode == "case" or _private_case_request(prompt) or _contract_salary_request(prompt) or re.search(
             r"\bmy (?:fees?|accommodation|payments?|findings)\b|मेरो (?:शुल्क|आवास)", lowered):
+        if conversation.mode == "case":
+            # Only carry a subject from this case, never a previous answer or value.
+            previous = next((m.content.casefold() for m in reversed(conversation.messages)
+                             if m.role == "user" and m.content.casefold() != lowered), "")
+            if re.fullmatch(r"\s*(?:how much(?: is the)? difference|how much less|फरक कति(?: छ)?|कति फरक(?: छ)?)[?।!\s]*", lowered):
+                lowered += " payments" if re.search(r"fee|payment|charge|शुल्क|भुक्तानी", previous) else " salary"
+            elif re.fullmatch(r"\s*(?:(?:(?:and|what about|how about|in) )?(?:the |my )?(?:contract|offer|offer letter|dofe)|(?:अनि )?(?:अफर|करार|करारपत्र|अफर पत्र)(?:मा)?(?: चाहिँ)?)[?।!\s]*", lowered):
+                for pattern, topic in (
+                    (r"salary|wage|तलब", "salary"), (r"hours|घण्टा|कामको समय", "working hours"),
+                    (r"accommodation|housing|आवास|बस्ने", "accommodation"),
+                    (r"charges?|fee|payment|शुल्क|भुक्तानी", "fees"), (r"agency|एजेन्सी|म्यानपावर", "agency"),
+                    (r"job title|position|पद", "job title"), (r"country|देश", "country"),
+                    (r"employer|company|कम्पनी|रोजगारदाता", "employer"),
+                ):
+                    if re.search(pattern, previous):
+                        lowered += " " + topic
+                        break
         answer = None if re.search(r"interview|अन्तर्वार्ता|how many.*(?:jobs|lots)", lowered) else _case_answer(db, user, conversation.case_id, lowered, language)
         if answer:
             return answer
@@ -1033,6 +1118,7 @@ class AiConversationService:
                 content=structured["content"],
                 citations_json=structured["citations"],
                 retrieval_sources_json=structured["citations"],
+                usage_metadata_json={"origin":"local"},
                 status="completed",
             )
             db.add(assistant_msg)
@@ -1093,7 +1179,7 @@ class AiConversationService:
         if not history or history[-1]["content"] != clean_prompt:
             history.append({"role": "user", "content": clean_prompt})
 
-        result = provider.generate(system_prompt=system_prompt, messages=history)
+        result = _generate_checked(provider, system_prompt, history)
         if result.error:
             assistant_msg = AiMessage(
                 conversation_id=conversation.id,
@@ -1157,6 +1243,7 @@ class AiConversationService:
                 content=structured["content"],
                 citations_json=structured["citations"],
                 retrieval_sources_json=structured["citations"],
+                usage_metadata_json={"origin":"local"},
                 status="completed",
             )
             db.add(assistant_msg)
@@ -1215,9 +1302,13 @@ class AiConversationService:
         collected = []
         try:
             for chunk in provider.generate_stream(system_prompt=system_prompt, messages=history):
+                if not isinstance(chunk, str):
+                    raise ValueError("Invalid provider response")
                 collected.append(chunk)
                 yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-            full_text = "".join(collected).strip() or "I could not generate a response from the model."
+            full_text = "".join(collected).strip()
+            if not full_text:
+                raise ValueError("Empty provider response")
             assistant_msg = AiMessage(
                 conversation_id=conversation.id,
                 role="assistant",
@@ -1272,6 +1363,7 @@ class AiConversationService:
                 content=structured["content"],
                 citations_json=structured["citations"],
                 retrieval_sources_json=structured["citations"],
+                usage_metadata_json={"origin":"local"},
                 status="completed",
             )
             db.add(assistant_msg)
@@ -1325,7 +1417,7 @@ class AiConversationService:
             for m in conversation.messages[-10:]
             if needs_private_context and m.role in ("user", "assistant") and m.status == "completed"
         ]
-        result = provider.generate(system_prompt=system_prompt, messages=history)
+        result = _generate_checked(provider, system_prompt, history)
         if result.error:
             assistant_msg = AiMessage(
                 conversation_id=conversation.id,
@@ -1388,7 +1480,7 @@ class AiConversationService:
         )
         res = provider.generate(system_prompt=system_prompt, messages=[{"role": "user", "content": prompt}])
         if res.error:
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=res.error)
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="The summary service is temporarily unavailable.")
         return {
             "configured": True,
             "summary": res.content,

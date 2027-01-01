@@ -1,5 +1,6 @@
 """Run from the repository with backend's Python. No live services required."""
 import os
+import secrets
 from pathlib import Path
 import socket
 import sys
@@ -24,7 +25,7 @@ def main():
     with TemporaryDirectory(prefix='dravya-review-') as folder, patch.object(socket.socket, 'connect', offline), \
             patch.object(socket.socket, 'connect_ex', side_effect=RuntimeError('Networking disabled')):
         os.environ.update(
-            APP_ENV='test', DATABASE_URL='sqlite:///' + folder + '/app.db',
+            APP_ENV='test', SECRET_KEY=secrets.token_hex(48), DATABASE_URL='sqlite:///' + folder + '/app.db',
             DOFE_READONLY_DATABASE_URL='sqlite:///' + folder + '/refs.db', STORAGE_DIR=folder + '/storage',
             DRAVYA_DEMO_PDF_DIR=str(here / 'practice'), SMTP_HOST='', SMTP_USER='', SMTP_PASSWORD='',
             GOOGLE_CLIENT_ID='', OPENAI_API_KEY='', GEMINI_API_KEY='', DOFE_INTERVIEW_DSN='',

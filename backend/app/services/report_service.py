@@ -25,6 +25,71 @@ DISCLAIMER_TEXT = (
 )
 
 
+NE = {
+    "job_position": "पद / काम",
+    "salary": "तलब",
+    "currency": "मुद्रा",
+    "salary_frequency": "भुक्तानी अवधि",
+    "working_hours": "कार्यघण्टा",
+    "overtime": "ओभरटाइम सर्त",
+    "contract_duration": "करार अवधि",
+    "employer": "रोजगारदाता / कम्पनी",
+    "destination_country": "गन्तव्य देश",
+    "recruitment_agency": "म्यानपावर एजेन्सी",
+    "accommodation": "आवास व्यवस्था",
+    "food": "खाना व्यवस्था",
+    "recruitment_charges": "भर्ना शुल्क",
+    "other_conditions": "अन्य सर्तहरू",
+    "pending": "बाँकी",
+    "queued": "पालो पर्खिँदै",
+    "processing": "प्रक्रियामा",
+    "failed": "असफल",
+    "review_required": "समीक्षा आवश्यक",
+    "edited": "सच्याइएको",
+    "confirmed": "पुष्टि भयो",
+    "reviewed": "समीक्षा भयो",
+    "dismissed": "हटाइएको",
+    "reference_unavailable": "सन्दर्भमा उपलब्ध छैन",
+    "unavailable": "उपलब्ध छैन",
+    "match": "मिलान भयो",
+    "difference": "फरक देखियो",
+    "missing_from_offer": "अफर लेटरमा छुटेको",
+    "missing_from_contract": "करारपत्रमा छुटेको",
+    "missing_from_both": "दुवैमा छुटेको",
+    "needs_review": "समीक्षा आवश्यक",
+    "insufficient_information": "तुलना गर्न अपर्याप्त",
+    "recruitment_service_charge": "भर्ना सेवा शुल्क",
+    "medical_examination": "स्वास्थ्य परीक्षण",
+    "insurance": "बीमा",
+    "document_preparation": "कागजात तयारी",
+    "visa_related": "भिसा सम्बन्धी भुक्तानी",
+    "travel_expense": "यात्रा खर्च",
+    "other": "अन्य",
+    "Offer": "अफर",
+    "Contract": "करार",
+    "case": "केस"
+}
+
+
+def nepali_finding(finding):
+    comp = finding.comparison
+    if not comp:
+        return "प्रमाण जाँच्नुहोस्।"
+    details = comp.calculation_details or {}
+    lines = [NE.get(comp.compared_field,comp.compared_field) + " · " + NE.get(comp.outcome,"समीक्षा गर्नुहोस्")]
+    for pair, outcome in details.get("pairs",{}).items():
+        amount = details.get("amounts",{}).get(pair,{})
+        if outcome in ("difference","needs_review"):
+            label = " / ".join(NE.get(k,k) for k in pair.split(" / "))
+            if amount.get("higher"):
+                lines.append(f"{label} · {NE.get(amount['higher'],amount['higher'])} मा {amount['currency']} {amount['difference']} बढी छ।")
+            else:
+                lines.append(label + " · " + NE[outcome])
+    if comp.compared_field == "accommodation" and comp.outcome.startswith("missing"):
+        lines.append("उल्लेख नभएकै कारण आवास नदिने निष्कर्ष ननिकाल्नुहोस्। लिखित पुष्टि माग्नुहोस्।")
+    return " ".join(lines)
+
+
 def printable(value):
     text = str(value if value is not None else "-")
     text = re.sub(r"(?i)(?:https?://|file:/|[a-z]:[\\/]|/(?:home|var|users|tmp|srv)/)\S+", "[private link removed]", text)
@@ -158,6 +223,7 @@ class CaseReportService:
                 "id": f.id,
                 "finding_type": f.finding_type,
                 "title": f.title,
+                "summary_ne": nepali_finding(f),
                 "description": f.description,
                 "review_status": f.review_status,
                 "user_notes": f.user_notes,
@@ -214,11 +280,13 @@ class CaseReportService:
         }
 
     @classmethod
-    def generate_pdf_bytes(cls, db: Session, case: VerificationCase) -> bytes:
+    def generate_pdf_bytes(cls, db: Session, case: VerificationCase, language="en") -> bytes:
         report = cls.build_report_data(db, case)
         local = datetime.fromisoformat(report["generated_at"]).astimezone(ZoneInfo("Asia/Kathmandu"))
         pdf = VerificationPDF(case.id, local.strftime("%d %b %Y   %H:%M:%S Nepal time"))
         pdf.add_page()
+        if language == "ne":
+            return nepali_report(pdf, report)
         pdf.heading("Employment verification report")
         pdf.paragraph(case.title, strong=True)
         pdf.paragraph(" / ".join(x for x in (case.job_position, case.destination_country, case.status.replace("_", " ")) if x))
@@ -270,3 +338,56 @@ class CaseReportService:
         pdf.heading("Scope of this report")
         pdf.paragraph(report["disclaimer"])
         return bytes(pdf.output())
+
+
+def nepali_report(pdf, report):
+    """Render the same evidence in Nepali. Values and original excerpts stay verbatim."""
+    def title(value):
+        pdf.ln(3)
+        pdf.paragraph(value,strong=True)
+    title("रोजगारी प्रमाण जाँच प्रतिवेदन")
+    pdf.paragraph(report["case"]["title"])
+    if report["case"]["notes"]:
+        pdf.paragraph(report["case"]["notes"])
+    ref = report["dofe_reference"]
+    if ref:
+        pdf.paragraph(" · ".join(str(ref[k]) for k in ("lot_no","skill_name","company_name","country_name","agency","retrieved_at") if ref.get(k)))
+        pdf.paragraph("ऐतिहासिक अभिलेख। आवेदन खुला रहेको पुष्टि छैन।")
+    else:
+        pdf.paragraph("DOFE सन्दर्भ जोडिएको छैन।")
+    if report["requires_recalculation"]:
+        pdf.paragraph("तुलना फेरि चलाउनुहोस्।")
+    elif report["mode"] != "compare":
+        pdf.paragraph("तुलना बाँकी छ। कागजात र सन्दर्भ जाँच्नुहोस्।")
+    for row in report["comparisons"]:
+        if pdf.will_page_break(34):
+            pdf.add_page()
+        title(NE.get(row["compared_field"],row["compared_field"])+" · "+NE.get(row["outcome"],"जाँच्नुहोस्"))
+        details=row["calculation_details"] or {}
+        for source in report["sources"]:
+            key=source.lower()
+            value=row.get(("reference" if key=="dofe" else key)+"_value")
+            evidence=details.get("evidence",{}).get(key+"_document") or {}
+            label=NE.get(source,source)
+            if evidence.get("source_page"):
+                label+=f" पृष्ठ {evidence['source_page']}"
+            pdf.paragraph(label+" · "+(value or "उपलब्ध छैन"))
+            if evidence.get("reviewed_value") is not None and evidence.get("extracted_value")!=value:
+                pdf.paragraph("मूल पाठ · "+(evidence.get("extracted_value") or "उपलब्ध छैन"))
+        for pair,outcome in details.get("pairs",{}).items():
+            pdf.paragraph(" / ".join(NE.get(x,x) for x in pair.split(" / "))+" · "+NE.get(outcome,outcome))
+    title("निष्कर्ष र टिप्पणी")
+    for finding in report["findings"]:
+        pdf.paragraph(finding["summary_ne"]+" · "+NE.get(finding["review_status"],"बाँकी"))
+        if finding["user_notes"]:pdf.paragraph(finding["user_notes"])
+    title("भुक्तानी विवरण")
+    summary=report["payment_summary"]
+    for entry in summary["entries"]:
+        pdf.paragraph(f"#{entry['id']} · {entry['payment_date']} · {NE.get(entry['category'],entry['category'])} · {entry['currency']} {entry['amount']} · "+("रसिद छ" if entry["has_receipt"] else "रसिद छैन"))
+    for item in summary["risks"]:
+        guidance={"unsupported":"लिखित शुल्क विवरण माग्नुहोस्।","review":"मुद्रा वा रकम फरक छ। मूल विवरण जाँच्नुहोस्।","within":"थप शुल्क छैन।","clarify":f"{item['currency']} {item['extra']} अतिरिक्त शुल्कको कारण सोध्नुहोस्।"}
+        pdf.paragraph(NE.get(item['purpose'],item['purpose'])+" · "+item["currency"]+" "+item["paid"]+" · "+guidance[item["status"]])
+    for code,total in summary["totals_by_currency"].items():pdf.paragraph(f"कुल · {code} {total:.2f}")
+    pdf.paragraph(f"जाँचसूची · {report['checklist']['checked']} / {report['checklist']['total']}")
+    pdf.paragraph("यो निर्णय लिन सहयोग गर्ने निजी सारांश हो। यो श्रम स्वीकृति, रोजगारीको ग्यारेन्टी वा कानुनी सल्लाह होइन। हस्ताक्षर वा भुक्तानी गर्नुअघि मूल कागजात र आधिकारिक अभिलेख जाँच्नुहोस्।")
+    return bytes(pdf.output())

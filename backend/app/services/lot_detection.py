@@ -33,6 +33,9 @@ def detect(pages, engine):
         for label in LABEL.finditer(body):
             match = TOKEN.match(body, label.end())
             raw = match[0] if match else ""
+            # Prose and blank labels are not candidates.
+            if not re.search(r"[0-9०-९]", raw) and not re.fullmatch(r"[OIlSBZ]{6}", raw, re.I):
+                continue
             end = match.end() if match else label.end()
             # Don't accept a prefix of a spaced-out phone number or longer ID.
             if re.match(r"[ \t]+[0-9०-९]", body[end:]):
@@ -151,14 +154,16 @@ def state(case):
         )
     )
     lot = next(iter(numbers)) if status == "clear" else None
-    key = [[s["document_id"], s["number"], s["corrected"]] for s in sources]
+    if status == "none" and case.dofe_lot_no and not any(s["corrected"] is not None for s in sources):
+        lot, status = case.dofe_lot_no, "clear"
+    key = [lot] + [[s["document_id"], s["number"], s["corrected"]] for s in sources]
     return dict(
         sources=sources,
         status=status,
         lot_no=lot,
         key=key,
         linked=case.selected_reference_snapshot,
-        conflict=bool(case.dofe_lot_no and numbers - {case.dofe_lot_no}),
+        conflict=bool(case.selected_reference_snapshot and numbers - {case.dofe_lot_no}),
     )
 
 
@@ -183,13 +188,9 @@ def sync_lookup(db, case, *, refresh=False, skip=False):
     if skip:
         result = {"status": "skipped", "jobs": []}
     else:
-        try:
-            with closing(get_dofe_db()) as sessions:
-                result = lookup_roles(next(sessions), info["lot_no"])
-        except Exception:
-            # The independent reference service may be offline or return malformed
-            # evidence. Never discard a successful extraction or log private text.
-            result = {"status": "unavailable", "jobs": []}
+        result = query_current(info["lot_no"])
+    if prior == {"key": info["key"], "result": result}:
+        return
     db.add(
         CaseActivity(
             case_id=case.id,
@@ -201,14 +202,26 @@ def sync_lookup(db, case, *, refresh=False, skip=False):
     )
 
 
-def suggestion(db, case):
+def query_current(lot):
+    try:
+        with closing(get_dofe_db()) as sessions:
+            return lookup_roles(next(sessions), lot)
+    except Exception:
+        # Keep failed reference lookups independent of private extraction.
+        return {"status": "unavailable", "jobs": []}
+
+
+def suggestion(db, case, *, fresh=False):
     from app.services.comparison_service import comparison_rows, equivalent, _effective_condition_value
 
     info = state(case)
     prior = cached(db, case)
-    if info.pop("key") != prior.get("key") or not info["lot_no"]:
+    key = info.pop("key")
+    if not info["lot_no"]:
         return info
-    result = prior["result"]
+    result = prior.get("result") if key == prior.get("key") else None
+    if not result or (fresh and result["status"] != "skipped"):
+        result = query_current(info["lot_no"])
     docs = active_documents(case)
     evidence = {}
     for doc in docs.values():
@@ -231,7 +244,7 @@ def suggestion(db, case):
         roles.append({**job, "matches": matches, "conflicts": conflicts})
     roles.sort(key=lambda r: (len(r["conflicts"]), "job_position" not in r["matches"], -len(r["matches"])))
     plausible = [r for r in roles if not r["conflicts"]]
-    info.update(status=result["status"], jobs=roles, listings=result.get("listings", []))
+    info.update(status=result["status"], jobs=roles, listings=result.get("listings", []), unchecked=result.get("unchecked",False))
     if info["linked"]:
         agency = info["linked"].get("agency") or info["linked"].get("recruitment_agency")
         info["agency_conflict"] = bool(
@@ -241,7 +254,12 @@ def suggestion(db, case):
                 for val in evidence.get("recruitment_agency", ())
             )
         )
-    if len(plausible) == 1 and not info["conflict"] and not info["linked"]:
+    if (
+        len(plausible) == 1
+        and "job_position" in plausible[0]["matches"]
+        and not info["conflict"]
+        and not info["linked"]
+    ):
         job = plausible[0]
         info["suggested"] = job["job_key"]
         info["preview"] = [

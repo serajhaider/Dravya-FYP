@@ -80,19 +80,37 @@ function LotPanel({ caseId }) {
   useEffect(() => {
     const controller = new AbortController();
     let timer;
+    let attempts = 0;
+    let loading = false;
+    const pending = ['clear', 'incomplete', 'partial', 'unknown', 'unavailable', 'conflict'];
     async function load() {
+      if (document.visibilityState === 'hidden' || loading) return;
+      loading = true;
       try {
         const info = await apiRequest(url, { signal: controller.signal, cache: 'no-store' });
         if (controller.signal.aborted) return;
         setData(info);
         choose(info.suggested || null);
+        setError('');
         if (info.status === 'processing') timer = setTimeout(load, 1500);
+        else if (info.lot_no && pending.includes(info.status) && attempts++ < 5) {
+          timer = setTimeout(load, 10000 * attempts);
+        }
       } catch (err) {
-        if (!controller.signal.aborted) setError(err.message);
-      }
+        if (!controller.signal.aborted) setError(ne ? (err.status === 409 ? 'प्रमाण फेरिएको वा बाझिएको छ। मूल कागजात जाँचेर फेरि खोज्नुहोस्।' : 'अभिलेख जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।') : err.message);
+      } finally { loading = false; }
     }
+    const visible = () => {
+      if (document.visibilityState === 'visible' && !controller.signal.aborted) {
+        clearTimeout(timer);
+        attempts = 0;
+        load();
+      }
+    };
+    document.addEventListener('visibilitychange', visible);
     load();
     return () => {
+      document.removeEventListener('visibilitychange', visible);
       controller.abort();
       clearTimeout(timer);
     };
@@ -107,7 +125,7 @@ function LotPanel({ caseId }) {
       edit(null);
       reload((x) => x + 1);
     } catch (err) {
-      setError(err.message);
+      setError(ne ? (err.status === 409 ? 'प्रमाण फेरिएको वा बाझिएको छ। मूल कागजात जाँचेर फेरि खोज्नुहोस्।' : 'अभिलेख जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।') : err.message);
     } finally {
       setBusy(false);
     }
@@ -137,7 +155,7 @@ function LotPanel({ caseId }) {
     clear: ne ? 'लट नम्बर भेटियो।' : 'Lot number detected.',
   };
   if (!data) return error ? <p role="alert">{error}</p> : null;
-  if (!data.sources.length) return null;
+  if (!data.sources.length && !data.lot_no) return null;
   if (data.status === 'processing') return <SourceNote data={{ mode: 'processing' }} />;
   const jobs = data.jobs || [];
   const selected = jobs.find((j) => j.job_key === choice);
@@ -152,6 +170,8 @@ function LotPanel({ caseId }) {
       <h2 className="font-bold text-base">
         {status} {data.lot_no && ' · #' + data.lot_no}
       </h2>
+      {data.unchecked && <p>{ne ? 'अभिलेख सङ्कलित छ। पहिचान जाँच बाँकी छ।' : 'Listing collected. Identity checks are pending.'}</p>}
+      {data.lot_no && <p className="text-xs">{ne ? 'स्रोत · स्थानीय DOFE अभिलेख। आवेदन खुला भएको पुष्टि छैन।' : 'Source · Stored DOFE records. Application availability is unconfirmed.'}</p>}
       {data.lot_no && jobs.length > 0 && (
         <p className="text-xs text-slate-600">
           {ne
@@ -251,7 +271,7 @@ function LotPanel({ caseId }) {
           <p className="text-xs">
             {ne
               ? 'पहिचान मिलेको ऐतिहासिक अभिलेख। आवेदन खुला भएको पुष्टि छैन।'
-              : 'Historical roles with matching identity evidence. Application availability is unconfirmed.'}
+              : 'Historical roles with matching identity evidence.'}
           </p>
           {!choice && <p>{ne ? 'सही पद छान्नुहोस्।' : 'Select the correct role before confirming.'}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
@@ -357,7 +377,7 @@ function LotPanel({ caseId }) {
                 try {
                   await apiRequest(url + '?skip=true', { method: 'POST' });
                 } catch (err) {
-                  setError(err.message);
+                  setError(ne ? (err.status === 409 ? 'प्रमाण फेरिएको वा बाझिएको छ। मूल कागजात जाँचेर फेरि खोज्नुहोस्।' : 'अभिलेख जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।') : err.message);
                   return;
                 }
               }

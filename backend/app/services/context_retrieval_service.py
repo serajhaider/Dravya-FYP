@@ -38,7 +38,7 @@ WEBSITE_HELP_DOCS = [
         "id": "help_compare_findings",
         "title": "How comparison and findings work",
         "content": (
-            "Dravya compares 13 employment conditions deterministically (job position, employer, country, salary, currency, "
+            "Dravya compares 13 core conditions and recruitment agency when available (job position, employer, country, salary, currency, "
             "payment frequency, working hours, overtime, accommodation, food, contract duration, recruitment charges, other conditions). "
             "Outcomes are Match, Difference, Missing from Offer, Missing from Contract, Missing from Both, Needs Review (e.g. different currencies), "
             "or Insufficient Information. Missing values are never treated as zero or fraud."

@@ -76,7 +76,7 @@ const { chromium } = require('playwright'),
     await p.getByText('View comparison', { exact: true }).waitFor();
     await p.getByText('View comparison', { exact: true }).click();
     await p.waitForTimeout(950);
-    assert((await body()).includes('Matches (6)'));
+    assert((await body()).includes('Matches (7)'));
     await shot('salary-match', true);
     const unknown = await upload('Contract review', '06_Contract_Unknown_Lot.pdf', 'contract');
     await p.getByText(/We could not find this lot number/).waitFor();
